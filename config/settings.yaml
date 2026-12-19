@@ -1,0 +1,50 @@
+# Pipeline settings. Methodology thresholds live in methodology.yaml, not here.
+config_version: "0.1.0"
+
+paths:
+  research_db_default: data/research.duckdb
+  manifests_dir: data/manifests
+  exports_dir: data/exports
+  audit_dir: research/audit
+
+extract:
+  # Inclusive trade_date window applied to every dated source table.
+  # null = open-ended. Dates are ISO strings.
+  start_date: "2016-01-01"
+  end_date: null
+
+  # Count rows in the source with the same filter after staging, to reconcile.
+  verify_source_counts: true
+
+  # Columns to pull per source table. Only columns that exist in the source are
+  # selected (missing ones are logged as warnings, never invented). Use "all" to
+  # take every source column. Lists follow the confirmed candL DDL.
+  columns:
+    options_analytics:   # per-expiry aggregate (not per-strike); per-strike quotes come from market_data_daily
+      - instrument_type
+      - ticker
+      - expiry
+      - trade_date
+      - underlying_price
+      - pe_oi
+      - ce_oi
+      - pcr
+      - max_pain
+    futures_analytics: all
+    market_data_daily: all
+    market_activity_index: all
+    instruments:
+      - instrument_key
+      - exchange
+      - segment
+      - instrument_id
+      - instrument_type
+      - ticker
+      - instrument_name
+      - isin
+      - series
+      - expiry
+      - strike
+      - option_type
+    instrument_contract_daily: all
+    fo_volatility: all

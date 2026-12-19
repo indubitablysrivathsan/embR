@@ -1,0 +1,41 @@
+# Methodology thresholds. Every value is PROVISIONAL and is an open validation
+# question, not an established conclusion. Leaf key names must be unique: they are
+# passed to SQL as named parameters ($leaf_name).
+methodology_version: "0.1.0"
+
+maturity:
+  min_dte_default: 7                 # calendar days; provisional
+  min_dte_candidates: [5, 7, 10]     # compared in coverage audit
+
+strikes:
+  min_strikes_default: 5             # eligible OTM strikes per side; provisional
+  min_strikes_candidates: [3, 5, 8]
+  max_gap_steps: 5                   # strike gap (in median spacings) treated as a discontinuity
+
+option_codes:
+  call_code: CE
+  put_code: PE
+
+quotes:
+  price_floor: 0.05                  # close must exceed this to be price-eligible
+  min_volume_strict: 10              # strict-liquidity sample; placeholder
+  min_trade_count_strict: 5          # strict-liquidity sample; placeholder
+  # price-eligible: close > price_floor
+  # OI-qualified : price-eligible AND open_interest > 0
+  # strict       : OI-qualified AND volume >= min_volume_strict AND trade_count >= min_trade_count_strict
+
+integrity:
+  null_share_warn: 0.05
+  max_missing_calendar_share: 0.01   # share of reference-calendar days missing for a ticker
+  agreement_warn_share: 0.99         # min share of options_analytics rows agreeing with market_data_daily
+  oi_match_tol: 0.5                  # contracts; per-strike OI sums vs options_analytics ce_oi/pe_oi
+
+settlement:
+  settlement_underlying_band: 0.10   # settlement within +/-10% of underlying while close < 50% of underlying
+  settlement_suspicious_warn_share: 0.01
+
+basis:
+  max_abs_annualised_basis: 0.25     # |annualised (F/S - 1)| above this is flagged
+  underlying_rel_diff_warn: 0.005    # option underlying_price vs spot index, relative
+  basis_tolerance_points: 0.5        # futures_analytics.basis vs (futures close - underlying), index points
+  basis_mismatch_warn_share: 0.01

@@ -1,0 +1,25 @@
+# Research universe. Instrument-type codes are NSE conventions used by candL.
+instrument_types:
+  index_options: IDO
+  index_futures: IDF
+  stock_options: STO   # not extracted
+  stock_futures: STF   # not extracted
+
+groups:
+  primary: [NIFTY, BANKNIFTY]
+  secondary: [FINNIFTY, MIDCPNIFTY]   # conditional on coverage / liquidity audit
+  candidate: [NIFTYNXT50]             # only if coverage supports meaningful analysis
+
+# Groups extracted by default (override with --groups on build_dataset.py).
+extract_groups: [primary, secondary]
+
+# ticker -> candidate market_activity_index.index_name values (matched case-insensitively,
+# whitespace-trimmed). UNVERIFIED GUESSES: confirm against the unmapped/mapped
+# index-name checks in the validation audit and edit as needed.
+index_names:
+  NIFTY: ["Nifty 50"]
+  BANKNIFTY: ["Nifty Bank"]
+  FINNIFTY: ["Nifty Financial Services", "Nifty Fin Service"]
+  MIDCPNIFTY: ["Nifty Midcap Select", "NIFTY MidCap Select"]
+  NIFTYNXT50: ["Nifty Next 50"]
+  INDIAVIX: ["India VIX"]
