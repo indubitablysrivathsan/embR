@@ -20,6 +20,6 @@ index_names:
   NIFTY: ["Nifty 50"]
   BANKNIFTY: ["Nifty Bank"]
   FINNIFTY: ["Nifty Financial Services", "Nifty Fin Service"]
-  MIDCPNIFTY: ["Nifty Midcap Select", "NIFTY MidCap Select"]
+  MIDCPNIFTY: ["Nifty Mid Select", "NIFTY MidCap Select"]
   NIFTYNXT50: ["Nifty Next 50"]
   INDIAVIX: ["India VIX"]

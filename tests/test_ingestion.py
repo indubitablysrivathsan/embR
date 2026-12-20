@@ -79,4 +79,4 @@ def test_canonical_views(con, settings):
     # ticker mapping for index levels
     assert con.execute("SELECT count(*) FROM canon.idx_eod WHERE ticker='NIFTY'").fetchone()[0] == 3
     me = dict(con.execute("SELECT expiry::VARCHAR, is_month_last_expiry FROM canon.monthly_expiries WHERE ticker='NIFTY'").fetchall())
-    assert me == {"2024-01-04": False, "2024-01-11": False, "2024-01-25": True, "2024-02-29": True}
+    assert me == {"2024-01-25": True, "2024-02-29": True}

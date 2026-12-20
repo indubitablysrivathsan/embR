@@ -39,3 +39,40 @@ basis:
   underlying_rel_diff_warn: 0.005    # option underlying_price vs spot index, relative
   basis_tolerance_points: 0.5        # futures_analytics.basis vs (futures close - underlying), index points
   basis_mismatch_warn_share: 0.01
+
+# ---------------------------------------------------------------------------------------------
+# Per-contract implied volatility (Black-76). Source of truth for choices: research/audit/iv_methodology.md
+# Leaf names are SQL parameters and must stay unique across this whole file (hence the iv_ prefix).
+# ---------------------------------------------------------------------------------------------
+iv:
+  iv_methodology_frozen: false       # flip to true once iv_methodology.md is signed off; the IV stage refuses to run otherwise
+  iv_methodology_version: "0.1.0-proposed"
+
+  # Input views (already normalised; never re-normalise expiry downstream). Template variables in SQL.
+  iv_opt_view: main.opt_monthly_1m
+  iv_fut_view: main.fut_eod_normalised
+  iv_idx_view: canon.idx_eod
+
+  # Pricing convention
+  iv_day_count_basis: 365.0          # T = (normalised_expiry - trade_date in calendar days) / basis
+  iv_rate_base: 0.06                 # flat, continuously compounded; baseline
+  iv_rate_low: 0.05                  # sensitivity scenarios
+  iv_rate_high: 0.07
+
+  # Moneyness bands, |strike / underlying_price - 1|. Reported separately, never pooled.
+  iv_max_moneyness_primary: 0.005
+  iv_max_moneyness_secondary: 0.010
+
+  # Solver
+  iv_sigma_min: 0.0001
+  iv_sigma_max: 5.0
+  iv_price_tol: 0.00000001           # index points, undiscounted scale: bound classification and convergence
+  iv_sigma_tol: 0.000000000001
+  iv_max_iter: 100
+
+  # Quality flags (flags only; none of these delete rows)
+  iv_thin_volume: 10                 # volume below this -> thin_volume flag
+  iv_settle_close_rel_tol: 0.05      # |settlement - close| / close above this -> settle_close_diverge flag
+  iv_parity_flag_pct_spot: 0.001     # |parity residual| / spot above this -> 'elevated'
+  iv_parity_extreme_pct_spot: 0.005  # ... above this -> 'extreme'
+  iv_underlying_index_rel_tol: 0.000001

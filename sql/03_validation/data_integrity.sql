@@ -67,12 +67,17 @@ FROM (
            count(*) FILTER (WHERE open_interest < 0) AS neg_open_interest,
            count(*) FILTER (WHERE strike <= 0) AS nonpositive_strike,
            count(*) FILTER (WHERE expiry < trade_date) AS expiry_before_trade_date,
-           count(*) FILTER (WHERE close > underlying_price) AS close_above_underlying
+           count(*) FILTER (WHERE 
+               CASE 
+                   WHEN option_type = 'CE' THEN close > underlying_price
+                   WHEN option_type = 'PE' THEN close > strike
+               END
+           ) AS close_above_theoretical_bound
     FROM canon.opt_eod GROUP BY ticker
 ) t, LATERAL (
     SELECT * FROM (VALUES ('rows_negative_close', neg_close), ('rows_negative_volume', neg_volume),
         ('rows_negative_open_interest', neg_open_interest), ('rows_nonpositive_strike', nonpositive_strike),
-        ('rows_expiry_before_trade_date', expiry_before_trade_date), ('rows_close_above_underlying', close_above_underlying)
+        ('rows_expiry_before_trade_date', expiry_before_trade_date), ('rows_close_above_theoretical_bound', close_above_theoretical_bound)
     ) v(metric, value)
 ) m;
 

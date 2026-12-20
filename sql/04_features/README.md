@@ -1,8 +1,12 @@
-# 04_features (deferred)
+# 04_features
 
-`forward_estimation.sql`, `otm_selection.sql` and `variance_inputs.sql` are intentionally NOT written yet.
-They depend on the validation outcomes (min-DTE, strike-count thresholds, settlement semantics, option
-underlying definition). Until then:
+Implemented (this phase):
 
-- `res.chain_coverage` (built by `sql/03_validation/chain_coverage.sql`) holds the provisional OTM counts.
-- `embr.volatility.forward.implied_forward` is a tested put-call-parity helper for later use.
+- `iv_inputs.sql` builds `res.iv_inputs`: NIFTY/BANKNIFTY one-month normalised option rows within 1% of spot, matched to
+  normalised-expiry futures, with eligibility reason, quality flags and CE/PE parity residuals. Nothing is deleted.
+  Run through `python scripts/run_research.py iv` (see `src/embr/research/iv.py`); methodology in `research/audit/iv_methodology.md`.
+
+Deferred (intentionally not written; out of scope until per-contract IV is reviewed):
+
+- `forward_estimation.sql`, `otm_selection.sql`, `variance_inputs.sql` and the discrete variance strip. The strip needs strikes
+  beyond 1% of spot, which have not been audited for quote quality.
