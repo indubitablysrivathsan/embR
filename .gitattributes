@@ -1,0 +1,7 @@
+* text=auto
+
+sql/** linguist-detectable=true
+sql/** linguist-language=SQL
+sql/** linguist-documentation=false
+sql/** linguist-generated=false
+sql/** linguist-vendored=false

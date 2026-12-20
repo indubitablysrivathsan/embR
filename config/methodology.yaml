@@ -45,7 +45,7 @@ basis:
 # Leaf names are SQL parameters and must stay unique across this whole file (hence the iv_ prefix).
 # ---------------------------------------------------------------------------------------------
 iv:
-  iv_methodology_frozen: false       # flip to true once iv_methodology.md is signed off; the IV stage refuses to run otherwise
+  iv_methodology_frozen: true       # flip to true once iv_methodology.md is signed off; the IV stage refuses to run otherwise
   iv_methodology_version: "0.1.0-proposed"
 
   # Input views (already normalised; never re-normalise expiry downstream). Template variables in SQL.
@@ -76,3 +76,10 @@ iv:
   iv_parity_flag_pct_spot: 0.001     # |parity residual| / spot above this -> 'elevated'
   iv_parity_extreme_pct_spot: 0.005  # ... above this -> 'extreme'
   iv_underlying_index_rel_tol: 0.000001
+
+  # IV validation report thresholds (sql/05_iv_validation). Reporting only; nothing is filtered by them.
+  iv_val_extreme_iv_low: 0.5         # IV above this is counted as 'extreme' (50%)
+  iv_val_extreme_iv_high: 1.0        # IV above this is counted as 'very extreme' (100%)
+  iv_val_jump_vol_pts: 10.0          # temporal clusters with |median change| >= this many vol points are listed
+  iv_val_jump_min_contracts: 5       # ... and at least this many contract changes in the cluster
+  iv_val_max_session_gap: 5          # consecutive-observation changes only up to this many trading sessions apart

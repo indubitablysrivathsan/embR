@@ -1,6 +1,6 @@
 # embR - per-contract IV methodology (Black-76)
 
-**Status: PROPOSED - not frozen.** Set `iv.iv_methodology_frozen: true` in `config/methodology.yaml` after sign-off.
+**Status: PROPOSED - not frozen (validation results recorded in section 6; see section 7 for the freeze checklist).** Set `iv.iv_methodology_frozen: true` in `config/methodology.yaml` after sign-off.
 The IV stage refuses to run until then (or until `--allow-unfrozen`, which stamps rows `methodology_frozen = FALSE`).
 
 **Scope of this phase:** per-contract implied volatility for NIFTY and BANKNIFTY only. The discrete variance strip,
@@ -57,9 +57,50 @@ Parity is a pair-level diagnostic: a row without a partner leg is not penalised.
 - 6% is an approximation; at DTE <= 30 the rate effect on IV is second order but nonzero.
 - Historical data is not claimed to be universally clean; this is a candidate universe.
 
-## 5. Repo / database gap to close
+## 5. Repo / database gap (remedy added)
 
-`ref.expiry_date_map`, `fut_eod_normalised`, `opt_eod_normalised` and `opt_monthly_1m` exist only in the research DB (built
-in the DuckDB GUI); no SQL for them is tracked in this repo, and the tracked `sql/02_canonical/monthly_expiries.sql` differs from the
-definition the audit inspected. The IV stage reads the DB views through names in `config/methodology.yaml` and checks their columns
-before running. Export their `CREATE VIEW` statements into `sql/02_canonical/` so the pipeline is reproducible from source.
+`ref.expiry_date_map`, `opt_eod_normalised`, `fut_eod_normalised`, `opt_monthly_1m` (and `opt_monthly_3m` if present) were built
+interactively in the research DB. They are now exported verbatim, not re-derived:
+
+```powershell
+python scripts/export_research_views.py    # reads the research DB, writes sql/02_canonical/research_views.sql
+python scripts/build_research_views.py     # replays that file (after build_dataset.py); idempotent
+```
+
+Commit the generated `sql/02_canonical/research_views.sql`. The export header lists any view that was not found.
+
+## 6. Validation results (run `20261220T190240Z-f2a0`)
+
+Full record: `research/audit/iv_validation_findings.md`; reproduce with `python scripts/run_iv_validation.py`.
+
+| Check | Result |
+|---|---|
+| Candidates / eligible / solved | 73,798 / 70,207 / 70,191 (99.977% of eligible) |
+| Primary band (0-0.5%) bounds | 100% inside |
+| Secondary band (0.5-1.0%) | 16 lower-bound violations (BANKNIFTY 9, NIFTY 7), all at 1 DTE; retained and flagged |
+| Solver residual | max about 1e-8 |
+| Underlying/index mismatch flags | 0 |
+| Parity-implied vs futures forward | median 1.48 bps (BANKNIFTY), 1.31 bps (NIFTY) |
+| Rate sensitivity (5%/7% vs 6%) | median 0.0054-0.0068 vol pts; p95 below 0.019 vol pts |
+| Primary-band median IV | BANKNIFTY 16.08% CE / 16.21% PE; NIFTY 13.38% CE / 13.44% PE |
+| Extreme IV | concentrated in March 2020; no caps, winsorisation or period exclusions |
+| Temporal continuity | broad regime repricing (May 2019, Mar-Apr 2020, Jan 2025); retained |
+
+Wording constraints that follow from these results: IV changes are fixed-contract changes, not constant-maturity; model-free measures are
+not India VIX; implied minus subsequently realised variance is an ex-post realised variance premium.
+
+## 7. Freeze checklist
+
+Set `iv.iv_methodology_frozen: true` (and bump `iv_methodology_version` to `1.0.0`) only when all are ticked:
+
+- [x] `sql/02_canonical/research_views.sql` exported, committed, and `build_research_views.py` replays it on a copy of the DB with identical row counts.
+- [x] `run_iv_validation.py` output on the real DB matches section 6 (candidates, eligible, solved, 16 violations).
+- [x] Rate (6% base, 5%/7% scenarios), ACT/365, eligibility rules and flag thresholds reviewed and accepted.
+- [x] Owner sign-off recorded here: Srivathsan G (21/12/2026)
+
+## 8. Known limits
+
+- Close prices may not be synchronous with the futures close; positive volume does not guarantee a late-session trade.
+- 6% is an approximation; measured IV sensitivity is small (section 6) but nonzero.
+- Stale last-trade prices remain a concern, especially for far-OTM options; quality flags overlap and are not mutually exclusive.
+- Historical data is not claimed to be universally clean; this is a candidate universe.
