@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -12,6 +12,8 @@ import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_FILES = ("settings.yaml", "universe.yaml", "methodology.yaml")
+# Loaded when present. Kept out of methodology.yaml so the frozen IV baseline's methodology file stays byte-identical.
+OPTIONAL_CONFIG_FILES = ("variance_audit.yaml",)
 
 
 class ConfigError(RuntimeError):
@@ -51,6 +53,7 @@ class Settings:
     methodology: dict
     config_hash: str
     log_level: str = "INFO"
+    variance_audit: dict = field(default_factory=dict)
 
     # ---- versions -------------------------------------------------------
     @property
@@ -100,6 +103,7 @@ class Settings:
         """All named parameters available to SQL files ($name)."""
         params: dict[str, Any] = {}
         _flatten_leaves(self.methodology, params)
+        _flatten_leaves(self.variance_audit, params)  # raises on a leaf name that also exists in methodology.yaml
         ex = self.settings["extract"]
         params.update(
             tickers=self.tickers(groups),
@@ -117,6 +121,10 @@ def _config_hash(config_dir: Path) -> str:
     for name in CONFIG_FILES:
         h.update(name.encode())
         h.update((config_dir / name).read_bytes().replace(b"\r\n", b"\n"))
+    for name in OPTIONAL_CONFIG_FILES:  # contributes only when present, so existing hashes are unchanged
+        if (config_dir / name).is_file():
+            h.update(name.encode())
+            h.update((config_dir / name).read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 
@@ -153,6 +161,7 @@ def load_settings(root: Path | None = None, env: Mapping[str, str] | None = None
         settings=settings,
         universe=_yaml("universe.yaml"),
         methodology=_yaml("methodology.yaml"),
+        variance_audit=_yaml("variance_audit.yaml") if (config_dir / "variance_audit.yaml").is_file() else {},
         config_hash=_config_hash(config_dir),
         log_level=environ.get("EMBR_LOG_LEVEL", "INFO").upper(),
     )

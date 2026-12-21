@@ -1,0 +1,31 @@
+# Model-free implied variance FEASIBILITY AUDIT settings (audit only; no estimator).
+# Separate from methodology.yaml on purpose: methodology.yaml is hashed into the archived IV v1.0.0 baseline and must not change.
+# Leaf names are SQL parameters ($name) and must not collide with methodology.yaml leaves (va_ prefix). See
+# research/audit/variance_feasibility_audit.md. Maturity here is NSE TRADING SESSIONS, never the ACT/365 convention of IV v1.0.0.
+# Existing research objects (read-only). Window 1 = opt_monthly_1m; window 2 is derived from the windows view.
+va_opt_view_current: main.opt_monthly_1m
+va_opt_view_all: main.opt_eod_normalised
+va_fut_view: main.fut_eod_normalised
+va_windows_view: main.monthly_expiry_windows
+va_cal_idx_view: canon.idx_eod          # trading-session calendar = distinct trade_date over these two sources
+va_cal_fut_view: canon.fut_eod
+
+# Discounting for bound/parity diagnostics only: T = dte_sessions / va_sessions_per_year. Rate scenarios as sensitivity.
+va_sessions_per_year: 252
+va_rate_base: 0.06
+va_rates: [0.0, 0.05, 0.06, 0.07]
+va_price_tol: 0.00000001               # index points
+va_tick_size: 0.05                     # NSE index option tick, used only to express violation size in ticks
+
+# Sensitivity grids (reported side by side, never chosen as 'the' filter). Volume threshold 0 = priced (close > 0) only.
+va_volume_thresholds: [0, 1, 10, 100, 1000]
+va_band_levels: [0.01, 0.02, 0.05, 0.10, 0.20]   # +/- fraction of forward that the OTM strip must reach
+va_sd_levels: [1, 2, 3, 4]                       # +/- ATM-straddle standard deviations the strip must reach
+va_gap_levels: [0.005, 0.01, 0.02]               # adjacent-strike gap as a fraction of forward
+va_parity_bps_levels: [10, 50, 100]
+
+# Calendar validation inputs
+va_fixed_holiday_mmdd: ["01-26", "08-15", "10-02", "12-25"]  # NSE closed on these when they fall on a weekday
+va_known_holidays: ["2023-06-29"]                            # Bakri Id; confirmed by ref.expiry_date_map
+va_known_sessions: ["2020-02-01", "2025-02-01"]              # Saturday Union Budget sessions
+va_min_gap_run: 3                                            # report runs of >= this many consecutive missing weekdays
