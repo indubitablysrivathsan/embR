@@ -93,10 +93,10 @@ not India VIX; implied minus subsequently realised variance is an ex-post realis
 
 Set `iv.iv_methodology_frozen: true` (and bump `iv_methodology_version` to `1.0.0`) only when all are ticked:
 
-- [x] `sql/02_canonical/research_views.sql` exported, committed, and `build_research_views.py` replays it on a copy of the DB with identical row counts.
-- [x] `run_iv_validation.py` output on the real DB matches section 6 (candidates, eligible, solved, 16 violations).
-- [x] Rate (6% base, 5%/7% scenarios), ACT/365, eligibility rules and flag thresholds reviewed and accepted.
-- [x] Owner sign-off recorded here: Srivathsan G (21/12/2026)
+- [ ] `sql/02_canonical/research_views.sql` exported, committed, and `build_research_views.py` replays it on a copy of the DB with identical row counts.
+- [ ] `run_iv_validation.py` output on the real DB matches section 6 (candidates, eligible, solved, 16 violations).
+- [ ] Rate (6% base, 5%/7% scenarios), ACT/365, eligibility rules and flag thresholds reviewed and accepted.
+- [ ] Owner sign-off recorded here: ______ (name/date).
 
 ## 8. Known limits
 

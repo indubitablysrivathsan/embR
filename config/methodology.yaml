@@ -45,7 +45,7 @@ basis:
 # Leaf names are SQL parameters and must stay unique across this whole file (hence the iv_ prefix).
 # ---------------------------------------------------------------------------------------------
 iv:
-  iv_methodology_frozen: true       # flip to true once iv_methodology.md is signed off; the IV stage refuses to run otherwise
+  iv_methodology_frozen: false       # flip to true once iv_methodology.md is signed off; the IV stage refuses to run otherwise
   iv_methodology_version: "0.1.0-proposed"
 
   # Input views (already normalised; never re-normalise expiry downstream). Template variables in SQL.

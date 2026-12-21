@@ -72,7 +72,8 @@ WHERE run_id = $iv_run_id AND rate_scenario = 'base' AND solver_status = 'OK' AN
 GROUP BY ALL ORDER BY n_iv_gt_high DESC, ticker, month;
 
 -- name: temporal_continuity
--- description: fixed-contract IV change between consecutive observed sessions, using the index trading calendar (not calendar days). Clusters only; large moves are reported, not removed.
+-- description: fixed-contract IV change between consecutive observed sessions, clustered by event date (trade_date of the later observation) and session gap, using the index trading calendar. Clusters are reported, never removed.
+-- Grouping is by DATE, not month: a one-day repricing is averaged away by a monthly median (v1 of this check made that mistake and missed May 2019 and Jan 2025).
 WITH sess AS (
     SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS session_idx
     FROM (SELECT DISTINCT trade_date FROM canon.idx_eod WHERE trade_date IS NOT NULL)
@@ -88,11 +89,13 @@ chg AS (
            iv - lag(iv) OVER w AS d_iv
     FROM obs WINDOW w AS (PARTITION BY instrument_key ORDER BY trade_date)
 )
-SELECT ticker, strftime(trade_date, '%Y-%m') AS month, session_gap, count(*) AS n_contracts,
+SELECT ticker, trade_date AS event_date, session_gap, count(*) AS n_contracts,
        count(*) FILTER (WHERE option_type = 'CE') AS n_calls, count(*) FILTER (WHERE option_type = 'PE') AS n_puts,
-       round(100 * median(d_iv), 3) AS median_change_vol_pts
+       round(100 * median(d_iv), 3) AS median_change_vol_pts,
+       round(100 * quantile_cont(d_iv, 0.25), 3) AS p25_change_vol_pts,
+       round(100 * quantile_cont(d_iv, 0.75), 3) AS p75_change_vol_pts
 FROM chg
 WHERE session_gap BETWEEN 1 AND $iv_val_max_session_gap
 GROUP BY ALL
 HAVING count(*) >= $iv_val_jump_min_contracts AND abs(median(d_iv)) * 100 >= $iv_val_jump_vol_pts
-ORDER BY abs(median(d_iv)) DESC, ticker, month;
+ORDER BY abs(median(d_iv)) DESC, ticker, event_date;

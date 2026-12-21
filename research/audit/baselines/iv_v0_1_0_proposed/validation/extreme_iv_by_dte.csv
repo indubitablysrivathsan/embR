@@ -1,0 +1,11 @@
+ticker,dte_bucket,n_rows,n_iv_gt_low,n_iv_gt_high,n_gt_low_thin_volume,n_gt_low_extreme_parity,n_gt_high_thin_volume,n_gt_high_extreme_parity
+BANKNIFTY,0-2,3207,48,14,0,0,0,0
+BANKNIFTY,3-7,5671,49,9,0,0,0,0
+BANKNIFTY,8-14,9006,132,7,3,2,1,1
+BANKNIFTY,15-30,18135,145,0,4,3,0,0
+BANKNIFTY,30+,1316,9,3,6,6,3,2
+NIFTY,0-2,2827,14,14,0,0,0,0
+NIFTY,3-7,5000,18,7,0,0,0,0
+NIFTY,8-14,7859,36,0,0,1,0,0
+NIFTY,15-30,16020,22,0,0,0,0,0
+NIFTY,30+,1150,14,0,2,0,0,0

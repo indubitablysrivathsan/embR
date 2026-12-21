@@ -57,3 +57,24 @@ def test_unknown_run_id(solved):
     con, settings = solved
     with pytest.raises(IVValidationError, match="No rows"):
         run_iv_validation(con, settings, "nope")
+
+
+def test_temporal_check_catches_one_day_jump_that_a_monthly_median_would_hide(tmp_path):
+    """Regression for the v1 check: grouping by month averaged away single-session repricings."""
+    import duckdb
+    from embr.db import execute_block, load_blocks
+
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE SCHEMA canon; CREATE SCHEMA res")
+    con.execute("CREATE TABLE canon.idx_eod AS SELECT DATE '2019-05-01' + CAST(i AS INTEGER) AS trade_date FROM range(0, 20) t(i)")
+    con.execute("""CREATE TABLE res.iv_contract_daily AS
+        SELECT 'r' AS run_id, 'base' AS rate_scenario, 'OK' AS solver_status, 'NIFTY' AS ticker,
+               CASE WHEN k % 2 = 0 THEN 'CE' ELSE 'PE' END AS option_type, k AS instrument_key,
+               DATE '2019-05-01' + CAST(d AS INTEGER) AS trade_date,
+               CASE WHEN d = 10 THEN 0.40 ELSE 0.15 END AS iv   -- one-session spike, back to normal next day
+        FROM range(0, 12) a(k), range(0, 20) b(d)""")
+    block = next(b for b in load_blocks("05_iv_validation/iv_checks.sql") if b.name == "temporal_continuity")
+    params = {"iv_run_id": "r", "iv_val_max_session_gap": 5, "iv_val_jump_min_contracts": 5, "iv_val_jump_vol_pts": 10.0}
+    rows = execute_block(con, block.sql, params).fetchall()
+    dates = {(str(r[1]), r[2], r[6]) for r in rows}
+    assert dates == {("2019-05-11", 1, 25.0), ("2019-05-12", 1, -25.0)}

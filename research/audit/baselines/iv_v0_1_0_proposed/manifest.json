@@ -1,0 +1,73 @@
+{
+  "archived_at": "2026-12-21T04:48:01Z",
+  "base_status_counts": {
+    "BELOW_LOWER_BOUND": 16,
+    "NOT_ELIGIBLE": 3591,
+    "OK": 70191
+  },
+  "dataset_files_sha256": {
+    "config/methodology.yaml": "bbb97cfc9c197ef2faa2a9ccba26e10957da12b7a502002463b290f85e898a27",
+    "config/settings.yaml": "e942f63406581b61b0fe38a85127e899771f2324f70a1570689460d5157fbfc7",
+    "config/universe.yaml": "8cae6cd20a76ee1e0db0771a7a067365ce2dd1a93cdcb85faccf62ecb4dd03d3",
+    "sql/02_canonical/research_views.sql": "a564579557b71545d3bfbfbce24963a392ecbc4a3a81508c1ea8cd0e0ea959cf",
+    "sql/04_features/iv_inputs.sql": "79a7f60d92e1c9cb4062fb131c3af6badcf42efbbb878948695cd9b8b089fe1f",
+    "src/embr/research/iv.py": "7c2ab0da45384e6058da61cf4b703a937a0b4a52b3ccf21b9c2211721644398d",
+    "src/embr/volatility/black76.py": "4cb4ddb83c6ae1b87660ab74dace519239fd8ca0b925f5ea88d80bac12bbe6e1",
+    "src/embr/volatility/iv_solver.py": "494b9cba4f184607ac89a7f911224996e62be6cefffd357e20013057cc0a7f5a"
+  },
+  "git_commit": "9c47de3b30e932f50b8434a6a8fc9f38f84f1967",
+  "git_dirty": true,
+  "label": "iv_v0_1_0_proposed",
+  "logical_row_checksum": {
+    "algorithm": "md5 of ordered '|'-joined key fields (see archive.py _LOGICAL_MD5)",
+    "md5": "d66640201c023b0c72426b163612b7e2",
+    "n_rows": 221394
+  },
+  "methodology_version": "0.1.0-proposed",
+  "missing_files": [],
+  "parquet_snapshot": {
+    "git_tracked": false,
+    "path": "data\\exports\\iv_v0_1_0_proposed__20261220T202020Z-db93.parquet",
+    "sha256": "33ad00c771dfd886f0ef1b97e422265bba5795520cc9ddeb1ef7696cba884463"
+  },
+  "reporting_files_sha256": {
+    "research/audit/iv_methodology.md": "a3b2aca8333452661a1656b28657db84717c402d226c8ae055b91d7deb09ba9c",
+    "research/audit/iv_validation_findings.md": "42459c5ec8124f627f20bb4db781b55dd04cd0b9a2abc1bacf1047ecd443a200",
+    "sql/05_iv_validation/iv_checks.sql": "97799c26a5f74812774bd4337f51f6087de0f24941511831d5c6bf98fffa90fb",
+    "src/embr/research/iv_validation.py": "f22c18e3cc3d443105b72caad58f8bdee74bcad9ee44c4dd71ff86d46f60913d"
+  },
+  "run_id": "20261220T202020Z-db93",
+  "scenarios": [
+    {
+      "n_eligible": 70207,
+      "n_rows": 73798,
+      "n_solved": 70191,
+      "rate": 0.06,
+      "rate_scenario": "base"
+    },
+    {
+      "n_eligible": 70207,
+      "n_rows": 73798,
+      "n_solved": 70191,
+      "rate": 0.07,
+      "rate_scenario": "high"
+    },
+    {
+      "n_eligible": 70207,
+      "n_rows": 73798,
+      "n_solved": 70191,
+      "rate": 0.05,
+      "rate_scenario": "low"
+    }
+  ],
+  "validation_csvs": {
+    "bound_violations.csv": "841deaec4d5b381816b947ae3be3e41e6f1db790a94ff508ccc393d07a9897fd",
+    "extreme_iv_by_dte.csv": "bb5986cf15deec0fe210f0504add592d4830d61bb95eef3475b4cd715edef23a",
+    "extreme_iv_by_month.csv": "42877228cb2d8c4f564d958d4409260d0d6aa09e44066ee822d5ad262905d6ea",
+    "iv_distribution.csv": "83224d8ab78a34ff715874292e43a3314631e6b563062b91965e23dca5eddfe7",
+    "rate_sensitivity.csv": "d721cbe627353169129f9829ce82730a628e3e0093c7f6be84c7d8f88d126ed4",
+    "reconciliation.csv": "5a2fd7f80bcbcd3ca8a1a73c59f14ee5603f5df7a040166853f82968b4040a6e",
+    "status_summary.csv": "05e466744a65b2d74476e55bd1a4901197206a9bd6d07b2bf21b221d7d98e7a2",
+    "temporal_continuity.csv": "7615758e6244b55bad8a8d39fdbe5722c3528c35d5319f2374ec15c3f4fa6fd8"
+  }
+}

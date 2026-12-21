@@ -184,6 +184,20 @@ def write_summary(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: st
     return path
 
 
+def _guard_archived_version(con: duckdb.DuckDBPyConnection, cfg: IVSettings) -> None:
+    """A methodology version that has been archived as a baseline is immutable: a new frozen run needs a new version."""
+    exists = con.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'res' "
+                         "AND table_name = 'iv_baseline_registry'").fetchone()[0]
+    if not (cfg.frozen and exists):
+        return
+    hit = con.execute("SELECT label, run_id FROM res.iv_baseline_registry WHERE methodology_version = ?",
+                      [cfg.version]).fetchone()
+    if hit:
+        raise IVStageError(
+            f"Methodology version {cfg.version!r} is archived as baseline {hit[0]!r} (run {hit[1]}). It is immutable: "
+            "bump iv.iv_methodology_version for any methodological change, or use --allow-unfrozen for exploration.")
+
+
 def run_iv(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, allow_unfrozen: bool = False) -> dict:
     cfg = IVSettings.from_settings(settings)
     if not cfg.frozen:
@@ -193,6 +207,7 @@ def run_iv(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, allo
                 "Review research/audit/iv_methodology.md, set the flag to true, or pass --allow-unfrozen for a "
                 "clearly-labelled exploratory run.")
         log.warning("Running with an UNFROZEN methodology; rows are stamped methodology_frozen = FALSE.")
+    _guard_archived_version(con, cfg)
     preflight(con, cfg)
     n_inputs = build_inputs(con, settings, cfg)
     log.info("res.iv_inputs built (%s rows)", f"{n_inputs:,}")

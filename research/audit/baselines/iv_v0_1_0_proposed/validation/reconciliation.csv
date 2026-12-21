@@ -1,0 +1,5 @@
+ticker,moneyness_band,n_candidates,n_eligible,n_solved,solved_pct_of_eligible
+BANKNIFTY,primary,19634,18660,18660,100.0
+BANKNIFTY,secondary,19654,18684,18675,99.9518
+NIFTY,primary,17324,16475,16475,100.0
+NIFTY,secondary,17186,16388,16381,99.9573

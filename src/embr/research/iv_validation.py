@@ -23,9 +23,12 @@ def latest_run_id(con: duckdb.DuckDBPyConnection) -> str:
                          "AND table_name='iv_contract_daily'").fetchone()[0]
     if not exists:
         raise IVValidationError("res.iv_contract_daily does not exist; run scripts/run_research.py iv first.")
-    row = con.execute("SELECT max(run_id) FROM res.iv_contract_daily").fetchone()
+    row = con.execute("SELECT max(run_id) FROM res.iv_contract_daily WHERE methodology_frozen").fetchone()
     if row[0] is None:
-        raise IVValidationError("res.iv_contract_daily is empty.")
+        row = con.execute("SELECT max(run_id) FROM res.iv_contract_daily").fetchone()
+        if row[0] is None:
+            raise IVValidationError("res.iv_contract_daily is empty.")
+        log.warning("No frozen IV run exists; validating the latest EXPLORATORY run %s.", row[0])
     return row[0]
 
 
