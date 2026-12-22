@@ -1,9 +1,9 @@
--- name: va_obs
--- table: res.va_obs
--- description: one row per (instrument_key, trade_date) for the two monthly windows. 'current' = contracts expiring at the current monthly expiry, observed in (previous expiry, current expiry] (existing opt_monthly_1m view). 'next' = contracts expiring at the NEXT monthly expiry, observed over the same dates, i.e. in (second-previous expiry, previous expiry] of that contract. Windows are disjoint per contract. No rows are dropped; unmatched forwards and calendar gaps are kept as NULLs.
+-- name: va_obs_all
+-- table: res.va_obs_all
+-- description: every candidate row of both monthly windows with its selection status (selected / exclusion_reason) against the configured maturity pair. One row per (instrument_key, trade_date) for the two monthly windows. 'current' = contracts expiring at the current monthly expiry, observed in (previous expiry, current expiry] (existing opt_monthly_1m view). 'next' = contracts expiring at the NEXT monthly expiry, observed over the same dates, i.e. in (second-previous expiry, previous expiry] of that contract. Windows are disjoint per contract. No rows are dropped; unmatched forwards and calendar gaps are kept as NULLs.
 -- Maturity convention: dte_sessions = session_idx(normalised_expiry) - session_idx(trade_date). Trade date is excluded and the expiry session is included in the remaining count, so the expiry day itself is 0 and the session before it is 1.
 -- Forward = normalised futures close with the same ticker, trade_date and normalised_expiry. OTM/ITM side is defined against that forward.
-CREATE OR REPLACE TABLE res.va_obs AS
+CREATE OR REPLACE TABLE res.va_obs_all AS
 WITH w1 AS (
     SELECT o.ticker, 'current' AS win, o.trade_date, o.normalised_expiry, o.normalised_expiry AS near_expiry,
            o.window_start_expiry, o.window_end_expiry,
@@ -62,15 +62,39 @@ k AS (
            j.trade_session_idx - lag(j.trade_session_idx) OVER w AS prev_gap_sessions
     FROM j
     WINDOW w AS (PARTITION BY j.instrument_key ORDER BY j.trade_date)
+),
+z AS (
+    SELECT k.*,
+           CASE WHEN moneyness IS NULL THEN 'unknown'
+                WHEN abs(moneyness) <= 0.01 THEN '0-1%'
+                WHEN abs(moneyness) <= 0.02 THEN '1-2%'
+                WHEN abs(moneyness) <= 0.05 THEN '2-5%'
+                WHEN abs(moneyness) <= 0.10 THEN '5-10%'
+                WHEN abs(moneyness) <= 0.20 THEN '10-20%'
+                ELSE '20%+' END AS m_band,
+           CAST($va_pair_current_expiry AS DATE) AS pair_c, CAST($va_pair_next_expiry AS DATE) AS pair_n
+    FROM k
 )
 SELECT row_number() OVER (ORDER BY ticker, win, trade_date, normalised_expiry, strike, option_type) AS obs_id,
-       k.*,
-       CASE WHEN moneyness IS NULL THEN 'unknown'
-            WHEN abs(moneyness) <= 0.01 THEN '0-1%'
-            WHEN abs(moneyness) <= 0.02 THEN '1-2%'
-            WHEN abs(moneyness) <= 0.05 THEN '2-5%'
-            WHEN abs(moneyness) <= 0.10 THEN '5-10%'
-            WHEN abs(moneyness) <= 0.20 THEN '10-20%'
-            ELSE '20%+' END AS m_band
-FROM k
-ORDER BY obs_id
+       z.* EXCLUDE (pair_c, pair_n),
+       CASE WHEN pair_c IS NULL THEN NULL
+            WHEN win = 'current' AND normalised_expiry = pair_c THEN 'pair_current_maturity'
+            WHEN win = 'next' AND normalised_expiry = pair_n AND near_expiry = pair_c THEN 'pair_next_maturity_during_current_cycle'
+            WHEN win = 'current' AND normalised_expiry = pair_n THEN 'pair_next_maturity_own_cycle'
+            END AS pair_phase,
+       CASE WHEN pair_c IS NULL THEN TRUE
+            WHEN win = 'current' AND normalised_expiry IN (pair_c, pair_n) THEN TRUE
+            WHEN win = 'next' AND normalised_expiry = pair_n AND near_expiry = pair_c THEN TRUE
+            ELSE FALSE END AS selected,
+       CASE WHEN pair_c IS NULL THEN NULL
+            WHEN normalised_expiry NOT IN (pair_c, pair_n) THEN 'contract_expiry_outside_selected_pair'
+            WHEN NOT ((win = 'current') OR (win = 'next' AND normalised_expiry = pair_n AND near_expiry = pair_c)) THEN 'selected_expiry_in_other_phase'
+            END AS exclusion_reason
+FROM z
+ORDER BY obs_id;
+
+-- name: va_obs
+-- table: res.va_obs
+-- description: the selected observations only (all rows of va_obs_all when no pair is configured). Everything downstream reads this table.
+CREATE OR REPLACE TABLE res.va_obs AS
+SELECT * EXCLUDE (exclusion_reason) FROM res.va_obs_all WHERE selected ORDER BY obs_id

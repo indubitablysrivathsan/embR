@@ -8,13 +8,15 @@
 -- name: A_calendar_summary
 -- description: trading-session calendar by year. weekend sessions are retained when the data has them (e.g. Budget Saturdays).
 SELECT year(trade_date) AS year, count(*) AS n_sessions, count(*) FILTER (WHERE isodow >= 6) AS n_weekend_sessions,
+       count(*) FILTER (WHERE session_source <> 'observed') AS n_scheduled_sessions,
        min(trade_date) AS first_session, max(trade_date) AS last_session,
-       min(n_idx_tickers) AS min_idx_tickers_present, min(n_fut_rows) AS min_fut_rows_present
+       min(n_idx_tickers) FILTER (WHERE session_source = 'observed') AS min_idx_tickers_present,
+       min(n_fut_rows) FILTER (WHERE session_source = 'observed') AS min_fut_rows_present
 FROM res.va_calendar GROUP BY ALL ORDER BY year;
 
 -- name: A_calendar_weekend_sessions
 -- description: sessions that fall on Saturday/Sunday, for manual review against known special sessions.
-SELECT trade_date, strftime(trade_date, '%A') AS weekday, n_idx_tickers, n_fut_rows
+SELECT trade_date, strftime(trade_date, '%A') AS weekday, session_source, n_idx_tickers, n_fut_rows
 FROM res.va_calendar WHERE isodow >= 6 ORDER BY trade_date;
 
 -- name: A_calendar_weekday_gaps
@@ -26,7 +28,8 @@ wd AS (
     WHERE isodow(CAST(d AS DATE)) <= 5
 )
 SELECT w.trade_date AS missing_weekday, strftime(w.trade_date, '%A') AS weekday, year(w.trade_date) AS year,
-       strftime(w.trade_date, '%m-%d') IN (SELECT unnest(CAST($va_fixed_holiday_mmdd AS VARCHAR[]))) AS fixed_date_holiday
+       strftime(w.trade_date, '%m-%d') IN (SELECT unnest(CAST($va_fixed_holiday_mmdd AS VARCHAR[]))) AS fixed_date_holiday,
+       CAST(w.trade_date AS VARCHAR) IN (SELECT unnest(CAST($va_scheduled_holidays AS VARCHAR[]))) AS declared_scheduled_holiday
 FROM wd w LEFT JOIN res.va_calendar c ON c.trade_date = w.trade_date
 WHERE c.trade_date IS NULL ORDER BY w.trade_date;
 
@@ -61,11 +64,18 @@ chk AS (
     UNION ALL
     SELECT 'option_trade_date_is_a_session', t.d FROM (SELECT DISTINCT trade_date AS d FROM res.va_obs) t
     LEFT JOIN res.va_calendar c ON c.trade_date = t.d WHERE c.trade_date IS NULL
+    UNION ALL
+    SELECT 'scheduled_sessions_only_after_last_observed', c.trade_date FROM res.va_calendar c
+    WHERE c.session_source <> 'observed' AND c.trade_date <= (SELECT max(trade_date) FROM res.va_calendar WHERE session_source = 'observed')
+    UNION ALL
+    SELECT 'declared_scheduled_holidays_are_not_sessions', c.trade_date FROM res.va_calendar c
+    WHERE c.session_source <> 'observed' AND CAST(c.trade_date AS VARCHAR) IN (SELECT unnest(CAST($va_scheduled_holidays AS VARCHAR[])))
 ),
 names AS (
     SELECT * FROM (VALUES ('known_holiday_is_not_a_session'), ('known_session_is_in_calendar'),
                           ('fixed_date_weekday_holiday_is_not_a_session'), ('option_expiry_is_a_session'),
-                          ('option_trade_date_is_a_session')) t(check_name)
+                          ('option_trade_date_is_a_session'), ('scheduled_sessions_only_after_last_observed'),
+                          ('declared_scheduled_holidays_are_not_sessions')) t(check_name)
 )
 SELECT n.check_name, count(c.d) AS n_violations, count(c.d) = 0 AS passed,
        array_to_string((array_agg(c.d ORDER BY c.d) FILTER (WHERE c.d IS NOT NULL))[1:20], ', ') AS detail
@@ -85,7 +95,10 @@ SELECT 'monthly_expiry_windows (ticker, current_expiry)', count(*),
        count(*) - count(DISTINCT (ticker, current_expiry))
 FROM {{va_windows_view}} WHERE list_contains($tickers, ticker)
 UNION ALL
-SELECT 'va_obs (instrument_key, trade_date)', count(*), count(*) - count(DISTINCT (instrument_key, trade_date))
+SELECT 'va_obs_all (instrument_key, trade_date)', count(*), count(*) - count(DISTINCT (instrument_key, trade_date))
+FROM res.va_obs_all
+UNION ALL
+SELECT 'va_obs (selected; instrument_key, trade_date)', count(*), count(*) - count(DISTINCT (instrument_key, trade_date))
 FROM res.va_obs
 ORDER BY 1;
 
@@ -154,6 +167,115 @@ SELECT p.ticker, p.win AS expiry_window, p.normalised_expiry, p.ws AS window_sta
 FROM per p
 WHERE (SELECT count(*) FROM res.va_calendar c WHERE c.trade_date > p.ws AND c.trade_date <= p.we) <> p.n_dates_observed
 ORDER BY p.ticker, expiry_window, p.normalised_expiry;
+
+
+-- ===================================== A'. Maturity pair, scheduled sessions and selection =====================================
+
+-- name: A_calendar_scheduled_sessions
+-- description: sessions that are NOT observed in the data but declared in config/variance_audit.yaml (after the last observed trade date). The assumption set behind every DTE that reaches into them.
+SELECT c.trade_date, strftime(c.trade_date, '%A') AS weekday, c.session_source, c.session_idx,
+       (SELECT max(trade_date) FROM res.va_calendar WHERE session_source = 'observed') AS last_observed_session
+FROM res.va_calendar c WHERE c.session_source <> 'observed' ORDER BY c.trade_date;
+
+-- name: A_scheduled_session_dependence
+-- description: selected observations whose trading-session DTE counts at least one scheduled (not observed) session, and how many would shift by one if scheduled special sessions (e.g. Diwali Muhurat) were not counted.
+WITH pr AS (SELECT DISTINCT trade_date, normalised_expiry FROM res.va_obs),
+dep AS (
+    SELECT p.trade_date, p.normalised_expiry,
+           (SELECT count(*) FROM res.va_calendar c WHERE c.session_source <> 'observed' AND c.trade_date > p.trade_date AND c.trade_date <= p.normalised_expiry) AS n_scheduled,
+           (SELECT count(*) FROM res.va_calendar c WHERE c.session_source = 'scheduled_special' AND c.trade_date > p.trade_date AND c.trade_date <= p.normalised_expiry) AS n_special
+    FROM pr p
+)
+SELECT o.ticker, o.win AS expiry_window, o.normalised_expiry, count(*) AS n_obs,
+       count(*) FILTER (WHERE d.n_scheduled > 0) AS n_dte_uses_scheduled_sessions,
+       count(*) FILTER (WHERE d.n_special > 0) AS n_dte_uses_special_session,
+       min(o.trade_date) FILTER (WHERE d.n_scheduled > 0) AS first_trade_date_affected, max(d.n_scheduled) AS max_scheduled_sessions_counted
+FROM res.va_obs o JOIN dep d ON d.trade_date = o.trade_date AND d.normalised_expiry = o.normalised_expiry
+GROUP BY ALL HAVING count(*) FILTER (WHERE d.n_scheduled > 0) > 0 ORDER BY ticker, expiry_window, o.normalised_expiry;
+
+-- name: A_selection_summary
+-- description: accounting of every candidate observation (both windows, whole history) against the selected maturity pair. selected = enters va_obs. With no pair configured everything is selected.
+SELECT ticker, win AS expiry_window, selected, exclusion_reason, pair_phase, count(*) AS n_obs,
+       count(DISTINCT normalised_expiry) AS n_expiries, count(DISTINCT trade_date) AS n_trade_dates,
+       min(trade_date) AS first_trade_date, max(trade_date) AS last_trade_date,
+       count(*) FILTER (WHERE dte_sessions IS NULL) AS n_dte_null
+FROM res.va_obs_all GROUP BY ALL ORDER BY ticker, expiry_window, selected DESC, exclusion_reason, pair_phase;
+
+-- name: A_selection_detail_near_pair
+-- description: per ticker, window and expiry within 70 days of the selected pair (both sides), including contracts maturing after the next expiry (e.g. December) and their exclusion reason and DTE status.
+WITH p AS (SELECT CAST($va_pair_current_expiry AS DATE) AS c, CAST($va_pair_next_expiry AS DATE) AS n)
+SELECT o.ticker, o.win AS expiry_window, o.normalised_expiry, o.selected, o.exclusion_reason, o.pair_phase, count(*) AS n_obs,
+       count(DISTINCT o.trade_date) AS n_trade_dates, min(o.trade_date) AS first_trade_date, max(o.trade_date) AS last_trade_date,
+       count(*) FILTER (WHERE o.dte_sessions IS NULL) AS n_dte_null, min(o.dte_sessions) AS dte_min, max(o.dte_sessions) AS dte_max
+FROM res.va_obs_all o, p
+WHERE p.c IS NOT NULL AND o.normalised_expiry BETWEEN p.c - 70 AND p.n + 70
+GROUP BY ALL ORDER BY o.ticker, expiry_window, o.normalised_expiry, o.selected DESC;
+
+-- name: A_pair_expiry_verification
+-- description: evidence for the configured pair against the normalisation objects. (1) option rows whose raw OR normalised expiry lies within 5 days of either pair date, (2) monthly_expiry_windows rows in range, (3) expiry_date_map rows in range. Compare raw vs normalised expiry here.
+WITH p AS (SELECT CAST($va_pair_current_expiry AS DATE) AS c, CAST($va_pair_next_expiry AS DATE) AS n)
+SELECT 'options' AS source, o.ticker, CAST(o.expiry AS VARCHAR) AS raw_expiry, CAST(o.normalised_expiry AS VARCHAR) AS normalised_expiry,
+       CAST(NULL AS VARCHAR) AS previous_expiry, count(*) AS n_rows, min(o.trade_date) AS first_trade_date, max(o.trade_date) AS last_trade_date
+FROM {{va_opt_view_all}} o, p
+WHERE p.c IS NOT NULL AND list_contains($tickers, o.ticker)
+  AND (o.expiry BETWEEN p.c - 5 AND p.c + 5 OR o.normalised_expiry BETWEEN p.c - 5 AND p.c + 5
+       OR o.expiry BETWEEN p.n - 5 AND p.n + 5 OR o.normalised_expiry BETWEEN p.n - 5 AND p.n + 5)
+GROUP BY ALL
+UNION ALL
+SELECT 'monthly_expiry_windows', w.ticker, NULL, CAST(w.current_expiry AS VARCHAR), CAST(w.previous_expiry AS VARCHAR), 1, NULL, NULL
+FROM {{va_windows_view}} w, p
+WHERE p.c IS NOT NULL AND list_contains($tickers, w.ticker) AND w.current_expiry BETWEEN p.c - 40 AND p.n + 45
+UNION ALL
+SELECT 'expiry_date_map', m.ticker, CAST(m.raw_expiry AS VARCHAR), CAST(m.normalised_expiry AS VARCHAR), NULL, 1, NULL, NULL
+FROM {{va_expiry_map_view}} m, p
+WHERE p.c IS NOT NULL AND list_contains($tickers, m.ticker) AND m.raw_expiry BETWEEN p.c - 40 AND p.n + 45
+ORDER BY 1, 2, 4, 3;
+
+-- name: A_pair_validation
+-- description: explicit validation of the selected maturity pair. passed = no violations. With no pair configured a single informational row is returned. A failed row makes the runner abort after the CSVs are written.
+WITH p AS (SELECT CAST($va_pair_current_expiry AS DATE) AS c, CAST($va_pair_next_expiry AS DATE) AS n),
+tk AS (SELECT unnest(CAST($tickers AS VARCHAR[])) AS t),
+ph AS (SELECT * FROM (VALUES ('pair_current_maturity'), ('pair_next_maturity_during_current_cycle'), ('pair_next_maturity_own_cycle')) x(pair_phase)),
+chk AS (
+    SELECT 'pair_mode_disabled_all_history' AS check_name, 1 AS n_checked, 0 AS n_violations, 'no pair configured: every cycle is audited' AS detail
+    FROM p WHERE c IS NULL
+    UNION ALL
+    SELECT 'current_expiry_has_calendar_index', 1, (SELECT count(*) FROM p WHERE c NOT IN (SELECT trade_date FROM res.va_calendar)),
+           (SELECT 'session_idx=' || coalesce(CAST(max(cal.session_idx) AS VARCHAR), 'NONE') || ' source=' || coalesce(max(cal.session_source), 'NONE')
+            FROM p LEFT JOIN res.va_calendar cal ON cal.trade_date = p.c) FROM p WHERE c IS NOT NULL
+    UNION ALL
+    SELECT 'next_expiry_has_calendar_index', 1, (SELECT count(*) FROM p WHERE n NOT IN (SELECT trade_date FROM res.va_calendar)),
+           (SELECT 'session_idx=' || coalesce(CAST(max(cal.session_idx) AS VARCHAR), 'NONE') || ' source=' || coalesce(max(cal.session_source), 'NONE')
+            FROM p LEFT JOIN res.va_calendar cal ON cal.trade_date = p.n) FROM p WHERE c IS NOT NULL
+    UNION ALL
+    SELECT 'next_expiry_follows_current_in_monthly_windows', (SELECT count(*) FROM tk),
+           (SELECT count(*) FROM tk WHERE NOT EXISTS (SELECT 1 FROM {{va_windows_view}} w, p WHERE w.ticker = tk.t AND w.current_expiry = p.n AND w.previous_expiry = p.c)),
+           'each ticker needs a monthly_expiry_windows row with current_expiry = next and previous_expiry = current' FROM p WHERE c IS NOT NULL
+    UNION ALL
+    SELECT 'every_ticker_has_observations_in_each_pair_phase', (SELECT count(*) FROM tk) * 3,
+           (SELECT count(*) FROM tk CROSS JOIN ph WHERE NOT EXISTS (SELECT 1 FROM res.va_obs o WHERE o.ticker = tk.t AND o.pair_phase = ph.pair_phase)),
+           'phases: current maturity; next maturity on the current-cycle dates; next maturity on its own (November) dates' FROM p WHERE c IS NOT NULL
+    UNION ALL
+    SELECT 'dte_non_null_for_every_selected_observation', count(*), count(*) FILTER (WHERE dte_sessions IS NULL), 'selected observations' FROM res.va_obs, p WHERE p.c IS NOT NULL
+    UNION ALL
+    SELECT 'no_contract_outside_selected_pair', count(*), count(*) FILTER (WHERE normalised_expiry NOT IN (p.c, p.n)),
+           'selected contracts must expire on the current or next pair date only' FROM res.va_obs, p WHERE p.c IS NOT NULL
+    UNION ALL
+    SELECT 'no_contract_expiring_after_next_expiry_selected', count(*), count(*) FILTER (WHERE normalised_expiry > p.n),
+           (SELECT 'excluded contracts after next expiry: ' || coalesce(string_agg(DISTINCT CAST(a.normalised_expiry AS VARCHAR), ', ' ORDER BY CAST(a.normalised_expiry AS VARCHAR)), 'none')
+            FROM res.va_obs_all a WHERE a.normalised_expiry > p.n AND NOT a.selected) FROM res.va_obs, p WHERE p.c IS NOT NULL GROUP BY p.n, p.c
+    UNION ALL
+    SELECT 'window_assignment_consistent', count(*),
+           count(*) FILTER (WHERE NOT (trade_date > window_start_expiry AND trade_date <= window_end_expiry)
+                                 OR (win = 'current' AND window_end_expiry <> normalised_expiry)
+                                 OR (win = 'next' AND NOT (window_end_expiry = near_expiry AND near_expiry = p.c AND normalised_expiry = p.n))
+                                 OR (win = 'current' AND normalised_expiry = p.n AND NOT (window_start_expiry = p.c))),
+           'current rows lie in (previous expiry, expiry]; next-maturity rows in the current cycle lie in (previous expiry of C, C]; November rows lie in (C, N]'
+    FROM res.va_obs, p WHERE p.c IS NOT NULL
+)
+SELECT check_name, n_checked, n_violations, n_violations = 0 AS passed, detail FROM chk
+WHERE check_name = 'pair_mode_disabled_all_history' OR (SELECT c FROM p) IS NOT NULL  -- aggregate checks emit a row even over nothing
+ORDER BY check_name;
 
 -- ===================================== B. Strike and moneyness coverage =====================================
 

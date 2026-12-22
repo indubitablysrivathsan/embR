@@ -29,3 +29,24 @@ va_fixed_holiday_mmdd: ["01-26", "08-15", "10-02", "12-25"]  # NSE closed on the
 va_known_holidays: ["2023-06-29"]                            # Bakri Id; confirmed by ref.expiry_date_map
 va_known_sessions: ["2020-02-01", "2025-02-01"]              # Saturday Union Budget sessions
 va_min_gap_run: 3                                            # report runs of >= this many consecutive missing weekdays
+
+# ---- Maturity-pair scope (set both to null to audit every cycle in the history) ----
+# The selected pair is (current maturity C, next maturity N). Selected observations are:
+#   C contracts observed in (previous expiry of C, C]            -> pair_current_maturity
+#   N contracts observed on those same dates                     -> pair_next_maturity_during_current_cycle
+#   N contracts observed in (C, N]  (the November dates)         -> pair_next_maturity_own_cycle
+# Nothing expiring after N (e.g. the 2026-12-29 contract) is selected. There is NO trade-date cutoff.
+# Verify both dates against the normalised expiry mapping: see A_pair_expiry_verification / A_pair_validation.
+va_pair_current_expiry: "2026-10-27"
+va_pair_next_expiry: "2026-11-23"     # last-Tuesday expiry 2026-11-24 is an NSE holiday, so the normalised expiry is the prior session
+
+# ---- Scheduled sessions beyond the last observed market date ----
+# Sessions are NEVER invented inside the observed range. Only dates after the last observed trade date and up to the latest expiry the audit needs
+# (next expiry of the pair, or the latest monthly expiry when the pair is null) are generated: weekdays that are not declared holidays,
+# plus declared special sessions. Source: NSE trading-holiday circulars for 2026 (e.g. nsearchives.nseindia.com FAOP71777 / DS71968 / CD71962):
+# weekday holidays 2026-10-02, 10-20, 11-10, 11-24, 12-25; Diwali Laxmi Pujan Muhurat session on Sunday 2026-11-08.
+# Assumption to confirm: the Muhurat session counts as one session, matching how earlier Muhurat dates enter the observed calendar
+# (check A_calendar_weekend_sessions). A_scheduled_session_dependence reports how many DTEs would shift by one without it.
+va_scheduled_holidays: ["2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25"]
+va_scheduled_special_sessions: ["2026-11-08"]
+va_expiry_map_view: ref.expiry_date_map

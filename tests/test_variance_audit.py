@@ -40,17 +40,24 @@ def dte(trade_date, expiry):
     return IDX[expiry] - IDX[trade_date]
 
 
-def make_db():
+def make_db(last_observed=None, bank_all=False, apr=False):
+    """last_observed: market data ends here (later expiries are listed but unobserved). apr: add a later monthly contract (the 'December' analogue)."""
+    sess = [d for d in SESS if last_observed is None or d <= last_observed]
     con = duckdb.connect(":memory:")
     con.execute("CREATE SCHEMA canon; CREATE SCHEMA ref; CREATE SCHEMA res")
     con.execute("CREATE TABLE cal(trade_date DATE)")
-    con.executemany("INSERT INTO cal VALUES (?)", [(d,) for d in SESS])
+    con.executemany("INSERT INTO cal VALUES (?)", [(d,) for d in sess])
     con.execute("CREATE TABLE tk AS SELECT ticker, CAST(f AS DOUBLE) AS f, CAST(k0 AS DOUBLE) AS k0 FROM (VALUES ('NIFTY', 21500.0, 21000.0), "
                 "('BANKNIFTY', 48500.0, 48000.0), ('FINNIFTY', 19000.0, 18500.0)) t(ticker, f, k0)")
     con.execute("""CREATE TABLE ex AS SELECT * FROM (VALUES
         ('NIFTY', DATE '2023-12-28'), ('NIFTY', DATE '2024-01-25'), ('NIFTY', DATE '2024-02-29'), ('NIFTY', DATE '2024-03-28'),
         ('NIFTY', DATE '2024-01-04'),                      -- weekly: must never enter the monthly windows
         ('BANKNIFTY', DATE '2024-01-25'), ('FINNIFTY', DATE '2024-01-25')) t(ticker, expiry)""")
+    if bank_all:
+        con.execute("INSERT INTO ex VALUES ('BANKNIFTY', DATE '2023-12-28'), ('BANKNIFTY', DATE '2024-02-29'), ('BANKNIFTY', DATE '2024-03-28')")
+    if apr:
+        con.execute("INSERT INTO ex VALUES ('NIFTY', DATE '2024-04-25')" + (", ('BANKNIFTY', DATE '2024-04-25')" if bank_all else ""))
+    con.execute("CREATE TABLE ref.expiry_date_map AS SELECT * FROM (VALUES ('NIFTY', DATE '2023-06-29', DATE '2023-06-28', 'holiday adjustment')) t(ticker, raw_expiry, normalised_expiry, reason)")
     con.execute("""CREATE TABLE main.opt_eod_normalised AS
         SELECT k.ticker, c.trade_date, e.expiry, e.expiry AS normalised_expiry,
                k.ticker || '|' || strftime(e.expiry, '%Y%m%d') || '|' || CAST(CAST(k.k0 + 100 * s.i AS INTEGER) AS VARCHAR) || '|' || ty.t AS instrument_key,
@@ -69,7 +76,9 @@ def make_db():
     con.execute("""CREATE TABLE main.monthly_expiry_windows AS
         SELECT k.ticker, m.cur AS current_expiry, m.prev AS previous_expiry FROM tk k CROSS JOIN (VALUES
         (DATE '2023-11-30', DATE '2023-10-26'), (DATE '2023-12-28', DATE '2023-11-30'), (DATE '2024-01-25', DATE '2023-12-28'),
-        (DATE '2024-02-29', DATE '2024-01-25'), (DATE '2024-03-28', DATE '2024-02-29')) m(cur, prev)""")
+        (DATE '2024-02-29', DATE '2024-01-25'), (DATE '2024-03-28', DATE '2024-02-29') ) m(cur, prev)""")
+    if apr:
+        con.execute("INSERT INTO main.monthly_expiry_windows SELECT ticker, DATE '2024-04-25', DATE '2024-03-28' FROM tk")
     # existing window-1 view, same logic as the research DB definition
     con.execute("""CREATE VIEW main.opt_monthly_1m AS
         SELECT o.*, w.previous_expiry AS window_start_expiry, w.current_expiry AS window_end_expiry
@@ -96,7 +105,7 @@ def audited(tmp_path_factory):
     import shutil
     from embr.config import PROJECT_ROOT
     shutil.copytree(PROJECT_ROOT / "config", root / "config")
-    settings = load_settings(root, env={})
+    settings = all_history(load_settings(root, env={}))
     con = make_db()
     result = va.run_variance_audit(con, settings, "test-run")
     out = {}
@@ -122,6 +131,14 @@ def expected_chains():
     return chains
 
 
+def with_cfg(settings, **over):
+    return dataclasses.replace(settings, variance_audit={**settings.variance_audit, **over})
+
+
+def all_history(settings):
+    return with_cfg(settings, va_pair_current_expiry=None, va_pair_next_expiry=None)
+
+
 def f(x):
     return float(x) if x not in ("", None) else None
 
@@ -143,7 +160,7 @@ def test_duplicate_input_aborts(tmp_path):
     from embr.config import PROJECT_ROOT, load_settings
     import shutil
     shutil.copytree(PROJECT_ROOT / "config", tmp_path / "config")
-    settings = load_settings(tmp_path, env={})
+    settings = all_history(load_settings(tmp_path, env={}))
     con = make_db()
     con.execute("INSERT INTO main.fut_eod_normalised SELECT * FROM main.fut_eod_normalised WHERE ticker = 'NIFTY' AND trade_date = DATE '2024-01-03' "
                 "AND normalised_expiry = DATE '2024-01-25'")
@@ -287,7 +304,7 @@ def test_integration_feasibility_strip(audited):
 
 def test_every_block_written_with_identifiers_and_index(audited):
     _, settings, result, out = audited
-    assert result["blocks"] == len(out) - 1 == 32 and "index" in out
+    assert result["blocks"] == len(out) - 1 == 38 and "index" in out
     for name in ("A_window_summary", "B_chain_strike_counts", "C_otm_availability", "D_volume_distribution", "E_bounds_summary",
                  "F_parity_summary", "G_strike_counts"):
         assert out[name], name
@@ -303,7 +320,7 @@ def test_deterministic_outputs(audited, tmp_path):
     import shutil
     _, settings, _, _ = audited
     shutil.copytree(PROJECT_ROOT / "config", tmp_path / "config")
-    s2 = load_settings(tmp_path, env={})
+    s2 = all_history(load_settings(tmp_path, env={}))
     va.run_variance_audit(make_db(), s2, "test-run")
     a, b = settings.root / "research/audit/variance_feasibility_test-run", tmp_path / "research/audit/variance_feasibility_test-run"
     for f_ in sorted(a.glob("*.csv")):
@@ -318,3 +335,134 @@ def test_variance_config_is_separate_from_the_archived_methodology_file(audited)
     params = settings.sql_params(["primary"])
     assert params["va_sessions_per_year"] == 252 and params["iv_rate_base"] == 0.06     # both sources visible to SQL, no collision
     assert (settings.root / "config" / "variance_audit.yaml").is_file()
+
+
+# ============================== maturity pair, data ending before the expiries ==============================
+LAST = D(2024, 3, 14)                      # market data ends here; the Mar 28 expiry and an Apr 25 contract are listed but unobserved
+PAIR_C, PAIR_N, LATER = D(2024, 2, 29), D(2024, 3, 28), D(2024, 4, 25)
+SCHED = [D(2024, 3, 15), D(2024, 3, 18), D(2024, 3, 19), D(2024, 3, 20), D(2024, 3, 21), D(2024, 3, 22), D(2024, 3, 26), D(2024, 3, 27), D(2024, 3, 28)]
+
+
+def pair_settings(tmp_path, **over):
+    import shutil
+    from embr.config import PROJECT_ROOT, load_settings
+    shutil.copytree(PROJECT_ROOT / "config", tmp_path / "config", dirs_exist_ok=True)
+    cfg = dict(va_pair_current_expiry="2024-02-29", va_pair_next_expiry="2024-03-28",
+               va_scheduled_holidays=["2024-03-25"], va_scheduled_special_sessions=[])
+    cfg.update(over)
+    return with_cfg(load_settings(tmp_path, env={}), **cfg)
+
+
+def read_dir(root, run):
+    out = {}
+    for fp in (root / f"research/audit/variance_feasibility_{run}").glob("*.csv"):
+        with open(fp, newline="", encoding="utf-8") as fh:
+            out[fp.stem] = list(csv.DictReader(fh))
+    return out
+
+
+def expected_pair_chains():
+    chains = set()
+    for t in ("NIFTY", "BANKNIFTY"):
+        for d in (x for x in SESS if x <= LAST):
+            if PREV[PAIR_C] < d <= PAIR_C:
+                chains.add((t, "current", d, PAIR_C))        # current maturity
+                chains.add((t, "next", d, PAIR_N))           # next maturity during the current cycle
+            if PAIR_C < d <= PAIR_N:
+                chains.add((t, "current", d, PAIR_N))        # the retained 'November' dates: next maturity in its own cycle
+    chains.discard(("NIFTY", "current", D(2024, 2, 12), PAIR_C))   # make_db deletes this whole date (injected defect)
+    return chains
+
+
+@pytest.fixture()
+def pair_run(tmp_path):
+    settings = pair_settings(tmp_path)
+    con = make_db(last_observed=LAST, bank_all=True, apr=True)
+    result = va.run_variance_audit(con, settings, "pair-run")
+    return con, settings, result, read_dir(tmp_path, "pair-run")
+
+
+def test_future_expiries_get_scheduled_sessions_only_after_last_observed_date(pair_run):
+    con, _, _, out = pair_run
+    cal = con.execute("SELECT trade_date, session_source FROM res.va_calendar ORDER BY trade_date").fetchall()
+    sched = [d for d, src in cal if src != "observed"]
+    assert sched == SCHED and all(d > LAST for d in sched)                    # nothing invented inside the observed range
+    assert [d for d, src in cal if src == "observed"] == [d for d in SESS if d <= LAST]
+    assert {src for d, src in cal if d in SCHED} == {"scheduled_weekday"}
+    assert D(2024, 3, 25) not in [d for d, _ in cal]                           # declared holiday is not generated
+    assert [r["trade_date"] for r in out["A_calendar_scheduled_sessions"]] == [d.isoformat() for d in SCHED]
+    known = {r["check_name"]: r["passed"] for r in out["A_calendar_known_checks"]}
+    assert known["scheduled_sessions_only_after_last_observed"] == "True" and known["declared_scheduled_holidays_are_not_sessions"] == "True"
+
+
+def test_pair_selection_dte_and_no_later_maturity(pair_run):
+    con, _, result, out = pair_run
+    got = {(t, w, d, e) for t, w, d, e in con.execute("SELECT DISTINCT ticker, win, trade_date, normalised_expiry FROM res.va_obs").fetchall()}
+    assert got == expected_pair_chains()
+    assert {e for *_, e in got} == {PAIR_C, PAIR_N} and LATER not in {e for *_, e in got}     # April ("December") contract excluded
+    assert any(w == "current" and e == PAIR_N and d > PAIR_C for _, w, d, e in got)             # post-Feb-29 observations of N are kept (no cutoff)
+    assert con.execute("SELECT count(*) FROM res.va_obs WHERE dte_sessions IS NULL").fetchone()[0] == 0
+    for d, e, n in con.execute("SELECT DISTINCT trade_date, normalised_expiry, dte_sessions FROM res.va_obs").fetchall():
+        assert n == dte(d, e), (d, e, n)
+    assert dte(D(2024, 3, 14), PAIR_N) == 9 and con.execute(
+        "SELECT dte_sessions FROM res.va_obs WHERE trade_date = DATE '2024-03-14' AND normalised_expiry = DATE '2024-03-28' LIMIT 1").fetchone()[0] == 9
+    assert con.execute("SELECT min(dte_sessions) FROM res.va_obs WHERE normalised_expiry = DATE '2024-02-29'").fetchone()[0] == 0   # expiry session = 0
+    phases = dict(con.execute("SELECT pair_phase, count(DISTINCT trade_date) FROM res.va_obs WHERE ticker = 'NIFTY' GROUP BY 1").fetchall())
+    assert phases == {"pair_current_maturity": len([d for d in SESS if PREV[PAIR_C] < d <= PAIR_C]) - 1,   # -1: make_db deletes NIFTY 2024-02-12
+                      "pair_next_maturity_during_current_cycle": len([d for d in SESS if PREV[PAIR_C] < d <= PAIR_C]),
+                      "pair_next_maturity_own_cycle": len([d for d in SESS if PAIR_C < d <= LAST])}
+    assert result["pair_validation"] == "passed"
+    checks = {r["check_name"]: r for r in out["A_pair_validation"]}
+    assert all(r["passed"] == "True" for r in checks.values()), checks
+    assert "source=scheduled_weekday" in checks["next_expiry_has_calendar_index"]["detail"]
+    assert "source=observed" in checks["current_expiry_has_calendar_index"]["detail"]
+    assert str(LATER) in checks["no_contract_expiring_after_next_expiry_selected"]["detail"]
+
+
+def test_selection_accounting_and_unobserved_later_contract(pair_run):
+    con, _, _, out = pair_run
+    rows = out["A_selection_summary"]
+    n_all = con.execute("SELECT count(*) FROM res.va_obs_all").fetchone()[0]
+    n_sel = con.execute("SELECT count(*) FROM res.va_obs").fetchone()[0]
+    assert sum(int(r["n_obs"]) for r in rows) == n_all and sum(int(r["n_obs"]) for r in rows if r["selected"] == "True") == n_sel < n_all
+    reasons = {r["exclusion_reason"] for r in rows if r["selected"] == "False"}
+    assert reasons == {"contract_expiry_outside_selected_pair", "selected_expiry_in_other_phase"}
+    later = [r for r in out["A_selection_detail_near_pair"] if r["normalised_expiry"] == str(LATER)]
+    assert later and all(r["selected"] == "False" and r["n_dte_null"] == r["n_obs"] for r in later)   # beyond the horizon: unfixable and unselected, accounted for
+    assert all(r["n_dte_null"] == "0" for r in out["A_selection_detail_near_pair"] if r["selected"] == "True")
+    ver = {r["source"] for r in out["A_pair_expiry_verification"]}
+    assert ver == {"options", "monthly_expiry_windows", "expiry_date_map"} or ver == {"options", "monthly_expiry_windows"}
+
+
+def test_scheduled_session_dependence_and_special_session_sensitivity(pair_run, tmp_path_factory):
+    _, _, _, out = pair_run
+    dep = out["A_scheduled_session_dependence"]
+    assert {r["normalised_expiry"] for r in dep} == {str(PAIR_N)}                                  # only the unobserved expiry depends on scheduled sessions
+    assert all(r["n_dte_uses_scheduled_sessions"] == r["n_obs"] and r["n_dte_uses_special_session"] == "0" for r in dep)
+    # declare a Saturday special session before the expiry: DTE shifts by one and the dependence block says so
+    root = tmp_path_factory.mktemp("special")
+    s2 = pair_settings(root, va_scheduled_special_sessions=["2024-03-23"])
+    con = make_db(last_observed=LAST, bank_all=True, apr=True)
+    va.run_variance_audit(con, s2, "sp-run")
+    assert con.execute("SELECT session_source FROM res.va_calendar WHERE trade_date = DATE '2024-03-23'").fetchone()[0] == "scheduled_special"
+    assert con.execute("SELECT dte_sessions FROM res.va_obs WHERE trade_date = DATE '2024-03-14' AND normalised_expiry = DATE '2024-03-28' LIMIT 1").fetchone()[0] == 10
+    dep2 = read_dir(root, "sp-run")["A_scheduled_session_dependence"]
+    assert all(r["n_dte_uses_special_session"] == r["n_obs"] for r in dep2)
+
+
+def test_pair_validation_fails_loudly_when_the_pair_is_not_consecutive(tmp_path):
+    s = pair_settings(tmp_path, va_pair_next_expiry="2024-04-25")                                   # skips Mar 28: not C's successor
+    with pytest.raises(va.VarianceAuditError, match="next_expiry_follows_current_in_monthly_windows"):
+        va.run_variance_audit(make_db(last_observed=LAST, bank_all=True, apr=True), s, "bad-pair")
+    out = read_dir(tmp_path, "bad-pair")                                                          # CSVs are still written for inspection
+    assert "A_pair_validation" in out
+
+
+def test_all_history_mode_also_has_no_null_dte_for_listed_future_expiries(tmp_path):
+    s = all_history(pair_settings(tmp_path))
+    con = make_db(last_observed=LAST, bank_all=True, apr=True)
+    va.run_variance_audit(con, s, "hist")
+    assert con.execute("SELECT count(*) FROM res.va_obs WHERE dte_sessions IS NULL").fetchone()[0] == 0
+    assert con.execute("SELECT max(trade_date) FROM res.va_calendar").fetchone()[0] == LATER           # horizon = latest monthly expiry
+    rows = read_dir(tmp_path, "hist")["A_pair_validation"]
+    assert [r["check_name"] for r in rows] == ["pair_mode_disabled_all_history"] and rows[0]["passed"] == "True"

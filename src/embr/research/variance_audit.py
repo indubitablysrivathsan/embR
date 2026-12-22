@@ -28,12 +28,13 @@ _IDENT = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}$")
 REQUIRED = {
     "va_opt_view_current": ("ticker", "trade_date", "normalised_expiry", "window_start_expiry", "window_end_expiry", "instrument_key",
                             "strike", "option_type", "close", "last", "settlement_price", "volume", "trade_count", "open_interest"),
-    "va_opt_view_all": ("ticker", "trade_date", "normalised_expiry", "instrument_key", "strike", "option_type", "close", "last",
+    "va_opt_view_all": ("ticker", "trade_date", "expiry", "normalised_expiry", "instrument_key", "strike", "option_type", "close", "last",
                         "settlement_price", "volume", "trade_count", "open_interest"),
     "va_fut_view": ("ticker", "trade_date", "normalised_expiry", "instrument_key", "close"),
     "va_windows_view": ("ticker", "current_expiry", "previous_expiry"),
     "va_cal_idx_view": ("ticker", "trade_date"),
     "va_cal_fut_view": ("ticker", "trade_date"),
+    "va_expiry_map_view": ("ticker", "raw_expiry", "normalised_expiry"),
 }
 
 
@@ -77,16 +78,20 @@ def build(con: duckdb.DuckDBPyConnection, settings: Settings, views: dict[str, s
         run_sql_file(con, f, params=params, variables=views)
     n_cal, = con.execute("SELECT count(*) FROM res.va_calendar").fetchone()
     n_obs, dup = con.execute("SELECT count(*), count(*) - count(DISTINCT (instrument_key, trade_date)) FROM res.va_obs").fetchone()
+    n_all, = con.execute("SELECT count(*) FROM res.va_obs_all").fetchone()
     if not n_cal:
         raise VarianceAuditError("res.va_calendar is empty: no trade dates in the calendar source views.")
     if not n_obs:
-        raise VarianceAuditError("res.va_obs is empty: check the window views and ticker scope.")
+        raise VarianceAuditError("res.va_obs is empty: check the window views, ticker scope and the configured maturity pair "
+                                 f"({settings.variance_audit.get('va_pair_current_expiry')} / {settings.variance_audit.get('va_pair_next_expiry')}).")
     if dup:
         raise VarianceAuditError(
             f"res.va_obs has {dup} duplicate (instrument_key, trade_date) rows: an input view is not one-to-one "
             "(options, futures or monthly_expiry_windows). Fix the source; this audit does not deduplicate.")
     n_chain, = con.execute("SELECT count(*) FROM res.va_chain").fetchone()
-    return {"calendar_sessions": n_cal, "observations": n_obs, "chains": n_chain}
+    n_sched, = con.execute("SELECT count(*) FROM res.va_calendar WHERE session_source <> 'observed'").fetchone()
+    return {"calendar_sessions": n_cal, "scheduled_sessions": n_sched, "candidate_observations": n_all,
+            "observations": n_obs, "chains": n_chain}
 
 
 def run_checks(con: duckdb.DuckDBPyConnection, settings: Settings, views: dict[str, str], run_id: str) -> tuple[Path, dict[str, int]]:
@@ -111,9 +116,18 @@ def run_checks(con: duckdb.DuckDBPyConnection, settings: Settings, views: dict[s
     return out_dir, rows_per_block
 
 
+def pair_validation_failures(out_dir: Path) -> list[str]:
+    """Names of failed rows in A_pair_validation (empty list = all passed)."""
+    with open(out_dir / "A_pair_validation.csv", newline="", encoding="utf-8") as fh:
+        return [f"{r['check_name']} ({r['n_violations']} violations: {r['detail']})" for r in csv.DictReader(fh) if r["passed"] != "True"]
+
+
 def run_variance_audit(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str) -> dict:
     views = view_variables(settings)
     preflight(con, views)
     built = build(con, settings, views)
     out_dir, rows = run_checks(con, settings, views, run_id)
-    return {**built, "out_dir": str(out_dir), "blocks": len(rows), "rows_per_block": rows}
+    failed = pair_validation_failures(out_dir)
+    if failed:
+        raise VarianceAuditError(f"Maturity-pair validation FAILED (CSVs written to {out_dir}):\n  - " + "\n  - ".join(failed))
+    return {**built, "out_dir": str(out_dir), "blocks": len(rows), "rows_per_block": rows, "pair_validation": "passed"}

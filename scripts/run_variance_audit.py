@@ -32,7 +32,8 @@ def main() -> int:
     except (ConfigError, VarianceAuditError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    print(f"Variance audit {run_id}: {result['observations']:,} observations, {result['chains']:,} chains, "
+    print(f"Variance audit {run_id}: {result['candidate_observations']:,} candidate / {result['observations']:,} selected observations, "
+          f"{result['chains']:,} chains, {result['scheduled_sessions']} scheduled sessions, pair validation {result['pair_validation']}, "
           f"{result['blocks']} CSVs\nOutput: {result['out_dir']}")
     return 0
 
