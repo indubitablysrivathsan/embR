@@ -59,10 +59,10 @@ chk AS (
     SELECT 'fixed_date_weekday_holiday_is_not_a_session', trade_date FROM res.va_calendar
     WHERE isodow <= 5 AND strftime(trade_date, '%m-%d') IN (SELECT unnest(CAST($va_fixed_holiday_mmdd AS VARCHAR[])))
     UNION ALL
-    SELECT 'option_expiry_is_a_session', e.d FROM (SELECT DISTINCT normalised_expiry AS d FROM res.va_obs) e
+    SELECT 'option_expiry_is_a_session', e.d FROM (SELECT DISTINCT normalised_expiry AS d FROM res.va_obs_all) e
     LEFT JOIN res.va_calendar c ON c.trade_date = e.d WHERE c.trade_date IS NULL
     UNION ALL
-    SELECT 'option_trade_date_is_a_session', t.d FROM (SELECT DISTINCT trade_date AS d FROM res.va_obs) t
+    SELECT 'option_trade_date_is_a_session', t.d FROM (SELECT DISTINCT trade_date AS d FROM res.va_obs_all) t
     LEFT JOIN res.va_calendar c ON c.trade_date = t.d WHERE c.trade_date IS NULL
     UNION ALL
     SELECT 'scheduled_sessions_only_after_last_observed', c.trade_date FROM res.va_calendar c
@@ -119,7 +119,7 @@ SELECT ticker, win AS expiry_window, count(*) AS n_chains, count(*) FILTER (WHER
 FROM res.va_chain GROUP BY ALL ORDER BY 1, 2;
 
 -- name: A_dte_validation
--- description: trading-session DTE integrity. Convention: expiry session included, trade date excluded, expiry day = 0.
+-- description: trading-session DTE integrity. Convention: expiry session included, trade date excluded, expiry day = 0. check_type 'hard' must have zero violations; 'diagnostic' rows are evidence only and never fail a run (a low sessions-per-calendar-day ratio can be legitimate, e.g. observed data gaps or long holiday runs).
 WITH pairs AS (
     SELECT DISTINCT trade_date, normalised_expiry, dte_sessions, dte_calendar_days FROM res.va_obs
 ),
@@ -127,17 +127,17 @@ rc AS (
     SELECT p.*, (SELECT count(*) FROM res.va_calendar c WHERE c.trade_date > p.trade_date AND c.trade_date <= p.normalised_expiry) AS dte_direct
     FROM pairs p
 )
-SELECT 'dte_is_not_null' AS check_name, count(*) AS n_checked, count(*) FILTER (WHERE dte_sessions IS NULL) AS n_violations FROM rc
-UNION ALL SELECT 'dte_is_non_negative', count(*) FILTER (WHERE dte_sessions IS NOT NULL), count(*) FILTER (WHERE dte_sessions < 0) FROM rc
-UNION ALL SELECT 'expiry_day_dte_is_zero', count(*) FILTER (WHERE trade_date = normalised_expiry),
+SELECT 'dte_is_not_null' AS check_name, 'hard' AS check_type, count(*) AS n_checked, count(*) FILTER (WHERE dte_sessions IS NULL) AS n_violations FROM rc
+UNION ALL SELECT 'dte_is_non_negative', 'hard', count(*) FILTER (WHERE dte_sessions IS NOT NULL), count(*) FILTER (WHERE dte_sessions < 0) FROM rc
+UNION ALL SELECT 'expiry_day_dte_is_zero', 'hard', count(*) FILTER (WHERE trade_date = normalised_expiry),
        count(*) FILTER (WHERE trade_date = normalised_expiry AND dte_sessions IS DISTINCT FROM 0) FROM rc
-UNION ALL SELECT 'matches_direct_session_count', count(*) FILTER (WHERE dte_sessions IS NOT NULL),
+UNION ALL SELECT 'matches_direct_session_count', 'hard', count(*) FILTER (WHERE dte_sessions IS NOT NULL),
        count(*) FILTER (WHERE dte_sessions IS NOT NULL AND dte_sessions <> dte_direct) FROM rc
-UNION ALL SELECT 'sessions_not_more_than_calendar_days', count(*) FILTER (WHERE dte_sessions IS NOT NULL),
+UNION ALL SELECT 'sessions_not_more_than_calendar_days', 'hard', count(*) FILTER (WHERE dte_sessions IS NOT NULL),
        count(*) FILTER (WHERE dte_sessions > dte_calendar_days) FROM rc
-UNION ALL SELECT 'sessions_per_calendar_day_above_0.4', count(*) FILTER (WHERE dte_sessions >= 1),
+UNION ALL SELECT 'sessions_per_calendar_day_above_0.4', 'diagnostic', count(*) FILTER (WHERE dte_sessions >= 1),
        count(*) FILTER (WHERE dte_sessions >= 1 AND dte_sessions < 0.4 * dte_calendar_days) FROM rc
-ORDER BY 1;
+ORDER BY 2, 1;
 
 -- name: A_expiry_matching
 -- description: share of option observations with a same-ticker, same-date, same-normalised-expiry futures close.
@@ -543,7 +543,8 @@ SELECT ticker, win AS expiry_window, dte_bucket, min_volume AS volume_threshold,
        median(n_otm_puts) AS otm_puts_median, quantile_cont(n_otm_puts, 0.05) AS otm_puts_p05, median(n_otm_calls) AS otm_calls_median,
        quantile_cont(n_otm_calls, 0.05) AS otm_calls_p05, count(*) FILTER (WHERE n_otm_puts = 0) AS n_chains_no_puts,
        count(*) FILTER (WHERE n_otm_calls = 0) AS n_chains_no_calls, count(*) FILTER (WHERE n_otm_puts = 0 OR n_otm_calls = 0) AS n_chains_one_sided,
-       round(count(*) FILTER (WHERE n_otm_puts > 0 AND n_otm_calls > 0) * 1.0 / count(*), 6) AS share_two_sided
+       round(count(*) FILTER (WHERE n_otm_puts > 0 AND n_otm_calls > 0) * 1.0 / count(*), 6) AS share_two_sided,
+       count(*) < $va_min_chains_group AS low_sample
 FROM res.va_chain_liq GROUP BY ALL ORDER BY ticker, expiry_window, min(dte_sessions), volume_threshold;
 
 -- name: G_truncation_points
@@ -554,7 +555,8 @@ SELECT ticker, win AS expiry_window, dte_bucket, min_volume AS volume_threshold,
        median(call_hi_moneyness) AS call_highest_moneyness_median, quantile_cont(call_hi_moneyness, 0.05) AS call_highest_moneyness_p05,
        quantile_cont(call_hi_moneyness, 0.95) AS call_highest_moneyness_p95,
        median(put_range_sd) AS put_range_sd_median, quantile_cont(put_range_sd, 0.05) AS put_range_sd_p05,
-       median(call_range_sd) AS call_range_sd_median, quantile_cont(call_range_sd, 0.05) AS call_range_sd_p05
+       median(call_range_sd) AS call_range_sd_median, quantile_cont(call_range_sd, 0.05) AS call_range_sd_p05,
+       count(*) < $va_min_chains_group AS low_sample
 FROM res.va_chain_liq WHERE n_otm_puts > 0 AND n_otm_calls > 0 GROUP BY ALL ORDER BY ticker, expiry_window, min(dte_sessions), volume_threshold;
 
 -- name: G_band_coverage
@@ -562,7 +564,8 @@ FROM res.va_chain_liq WHERE n_otm_puts > 0 AND n_otm_calls > 0 GROUP BY ALL ORDE
 WITH lv AS (SELECT unnest(CAST($va_band_levels AS DOUBLE[])) AS band)
 SELECT c.ticker, c.win AS expiry_window, c.dte_bucket, c.min_volume AS volume_threshold, l.band, count(*) AS n_chains,
        count(*) FILTER (WHERE c.min_put_strike <= c.F * (1 - l.band) AND c.max_call_strike >= c.F * (1 + l.band)) AS n_chains_covering,
-       round(count(*) FILTER (WHERE c.min_put_strike <= c.F * (1 - l.band) AND c.max_call_strike >= c.F * (1 + l.band)) * 1.0 / count(*), 6) AS share_covering
+       round(count(*) FILTER (WHERE c.min_put_strike <= c.F * (1 - l.band) AND c.max_call_strike >= c.F * (1 + l.band)) * 1.0 / count(*), 6) AS share_covering,
+       count(*) < $va_min_chains_group AS low_sample
 FROM res.va_chain_liq c CROSS JOIN lv l GROUP BY ALL ORDER BY ticker, expiry_window, min(c.dte_sessions), volume_threshold, band;
 
 -- name: G_sd_coverage
@@ -572,7 +575,8 @@ SELECT c.ticker, c.win AS expiry_window, c.dte_bucket, c.min_volume AS volume_th
        count(*) FILTER (WHERE c.sigma_sqrt_t_proxy IS NULL) AS n_chains_without_scale,
        count(*) FILTER (WHERE c.put_range_sd >= l.sd_level AND c.call_range_sd >= l.sd_level) AS n_chains_covering,
        round(count(*) FILTER (WHERE c.put_range_sd >= l.sd_level AND c.call_range_sd >= l.sd_level) * 1.0
-             / nullif(count(*) FILTER (WHERE c.sigma_sqrt_t_proxy IS NOT NULL), 0), 6) AS share_covering
+             / nullif(count(*) FILTER (WHERE c.sigma_sqrt_t_proxy IS NOT NULL), 0), 6) AS share_covering,
+       count(*) < $va_min_chains_group AS low_sample
 FROM res.va_chain_liq c CROSS JOIN lv l GROUP BY ALL ORDER BY ticker, expiry_window, min(c.dte_sessions), volume_threshold, sd_level;
 
 -- name: G_gap_distribution
@@ -582,5 +586,102 @@ SELECT c.ticker, c.win AS expiry_window, c.dte_bucket, c.min_volume AS volume_th
        count(*) FILTER (WHERE c.max_gap_pct IS NULL) AS n_chains_without_gap, median(c.max_gap_pct) AS max_gap_median,
        quantile_cont(c.max_gap_pct, 0.95) AS max_gap_p95, max(c.max_gap_pct) AS max_gap_max,
        count(*) FILTER (WHERE c.max_gap_pct > l.gap_level) AS n_chains_gap_above_level,
-       round(count(*) FILTER (WHERE c.max_gap_pct > l.gap_level) * 1.0 / nullif(count(*) FILTER (WHERE c.max_gap_pct IS NOT NULL), 0), 6) AS share_gap_above_level
+       round(count(*) FILTER (WHERE c.max_gap_pct > l.gap_level) * 1.0 / nullif(count(*) FILTER (WHERE c.max_gap_pct IS NOT NULL), 0), 6) AS share_gap_above_level,
+       count(*) < $va_min_chains_group AS low_sample
 FROM res.va_chain_liq c CROSS JOIN lv l GROUP BY ALL ORDER BY ticker, expiry_window, min(c.dte_sessions), volume_threshold, gap_level;
+
+
+-- ===================================== A''. Cycle validation (hard checks; a failure aborts the run after the CSVs are written) =====================================
+
+-- name: A_cycle_validation
+-- description: rolling-cycle integrity over the selected observations. Hard checks: no NULL/negative DTE, no duplicate keys, one cycle per chain, current-role contracts expire at the cycle's current expiry, next-role contracts at its next expiry, nothing expires after the cycle's next expiry, next expiry is the successor in monthly_expiry_windows, dates inside the window. info_* rows describe first/last cycles and incomplete cycles.
+WITH chk AS (
+    SELECT 'dte_non_null_every_selected_observation' AS check_name, count(*) AS n_checked, count(*) FILTER (WHERE dte_sessions IS NULL) AS n_violations, 'selected rows' AS detail FROM res.va_obs
+    UNION ALL SELECT 'dte_non_negative_every_selected_observation', count(*), count(*) FILTER (WHERE dte_sessions < 0), 'selected rows' FROM res.va_obs
+    UNION ALL SELECT 'no_duplicate_observation_keys', count(*), count(*) - count(DISTINCT (instrument_key, trade_date)), '(instrument_key, trade_date)' FROM res.va_obs
+    UNION ALL SELECT 'every_chain_has_exactly_one_cycle_attribution', count(*),
+           count(*) FILTER (WHERE cycle_current_expiry IS NULL OR (win = 'current' AND cycle_current_expiry <> normalised_expiry) OR (win = 'next' AND cycle_current_expiry <> near_expiry)),
+           'cycle_current_expiry = the contract expiry (role current) or the current monthly expiry on that date (role next)' FROM res.va_chain
+    UNION ALL SELECT 'current_role_contract_is_cycle_current', count(*) FILTER (WHERE win = 'current'),
+           count(*) FILTER (WHERE win = 'current' AND normalised_expiry <> cycle_current_expiry), '' FROM res.va_obs
+    UNION ALL SELECT 'next_role_contract_is_cycle_next', count(*) FILTER (WHERE win = 'next'),
+           count(*) FILTER (WHERE win = 'next' AND normalised_expiry IS DISTINCT FROM cycle_next_expiry), '' FROM res.va_obs
+    UNION ALL SELECT 'no_contract_expires_after_cycle_next_expiry', count(*) FILTER (WHERE cycle_next_expiry IS NOT NULL),
+           count(*) FILTER (WHERE cycle_next_expiry IS NOT NULL AND normalised_expiry > cycle_next_expiry), 'no leakage of later maturities into a cycle' FROM res.va_obs
+    UNION ALL SELECT 'cycle_next_is_successor_in_monthly_windows', count(*) FILTER (WHERE c.cycle_next_expiry IS NOT NULL),
+           count(*) FILTER (WHERE c.cycle_next_expiry IS NOT NULL AND NOT EXISTS (
+               SELECT 1 FROM {{va_windows_view}} w WHERE w.ticker = c.ticker AND w.previous_expiry = c.cycle_current_expiry AND w.current_expiry = c.cycle_next_expiry)),
+           '' FROM res.va_cycles c
+    UNION ALL SELECT 'observation_dates_inside_window', count(*),
+           count(*) FILTER (WHERE NOT (trade_date > window_start_expiry AND trade_date <= window_end_expiry)), '(start exclusive, end inclusive)' FROM res.va_obs
+    UNION ALL SELECT 'info_first_cycle:' || ticker, 1, 0, CAST(cycle_current_expiry AS VARCHAR) || ' / ' || coalesce(CAST(cycle_next_expiry AS VARCHAR), 'none') FROM res.va_cycles WHERE is_first_cycle
+    UNION ALL SELECT 'info_last_cycle:' || ticker, 1, 0, CAST(cycle_current_expiry AS VARCHAR) || ' / ' || coalesce(CAST(cycle_next_expiry AS VARCHAR), 'none (next maturity not in monthly_expiry_windows)') FROM res.va_cycles WHERE is_last_cycle
+    UNION ALL SELECT 'info_cycles_total:' || ticker, count(*), 0, 'cycles with at least one chain; next-maturity phases absent in ' || count(*) FILTER (WHERE phase2_absent) || ', own-cycle phase absent in ' || count(*) FILTER (WHERE phase3_absent) FROM res.va_cycles GROUP BY ticker
+)
+SELECT check_name, n_checked, n_violations, n_violations = 0 AS passed, detail FROM chk ORDER BY check_name;
+
+-- ===================================== H. Historical aggregation across monthly cycles =====================================
+-- Unit of aggregation: a chain belongs to exactly ONE cycle (cycle_current_expiry = the current monthly expiry on that date), so nothing is double counted:
+-- phase 1 (C in its cycle) and phase 2 (N in C's cycle) are this cycle's current/next roles; phase 3 (N in its own cycle) is the NEXT cycle's current role.
+-- maturity_role: 'current' = contract expiring at the cycle's current expiry; 'next' = contract expiring at the following monthly expiry.
+-- Cycle-level rows are kept (H_cycle_*); cross-cycle distributions use only cycle cells with at least va_min_chains_cycle chains (n_cycles_adequate) and always show n_cycles_total/n_chains.
+
+-- name: H_cycle_inventory
+-- description: one row per ticker and monthly cycle with chain counts for the three phases, date coverage, DTE range and edge flags (first cycle, last cycle, next maturity not in the windows view).
+SELECT * FROM res.va_cycles ORDER BY ticker, cycle_current_expiry;
+
+-- name: H_cycle_strip
+-- description: strip metrics per cycle x maturity role x DTE group x volume threshold (all cycle cells, low_sample flagged).
+SELECT * FROM res.va_cycle_strip ORDER BY ticker, cycle_current_expiry, maturity_role, dte_group, volume_threshold;
+
+-- name: H_cycle_band_coverage
+-- description: share of chains reaching +/- band of the forward on both sides, per cycle x role x DTE group x volume threshold x band.
+SELECT * FROM res.va_cycle_band ORDER BY ticker, cycle_current_expiry, maturity_role, dte_group, volume_threshold, band;
+
+-- name: H_historical_strip_summary
+-- description: distribution ACROSS cycles of cycle-level strike counts, two-sidedness, truncation and gaps. cycles_* columns use adequately sampled cycle cells only; the 'worst' columns name the weakest cycle, so pooling cannot hide it.
+SELECT ticker, maturity_role, dte_group, volume_threshold, count(*) AS n_cycles_total, count(*) FILTER (WHERE NOT low_sample) AS n_cycles_adequate, sum(n_chains) AS n_chains,
+       quantile_cont(puts_median, 0.1) FILTER (WHERE NOT low_sample) AS cycles_puts_median_p10, median(puts_median) FILTER (WHERE NOT low_sample) AS cycles_puts_median_median,
+       quantile_cont(puts_median, 0.9) FILTER (WHERE NOT low_sample) AS cycles_puts_median_p90, min(puts_median) FILTER (WHERE NOT low_sample) AS cycles_puts_median_worst,
+       quantile_cont(calls_median, 0.1) FILTER (WHERE NOT low_sample) AS cycles_calls_median_p10, median(calls_median) FILTER (WHERE NOT low_sample) AS cycles_calls_median_median,
+       quantile_cont(calls_median, 0.9) FILTER (WHERE NOT low_sample) AS cycles_calls_median_p90, min(calls_median) FILTER (WHERE NOT low_sample) AS cycles_calls_median_worst,
+       min(share_two_sided) FILTER (WHERE NOT low_sample) AS cycles_two_sided_worst, quantile_cont(share_two_sided, 0.1) FILTER (WHERE NOT low_sample) AS cycles_two_sided_p10,
+       median(share_two_sided) FILTER (WHERE NOT low_sample) AS cycles_two_sided_median,
+       median(put_lo_median) FILTER (WHERE NOT low_sample) AS cycles_put_lowest_moneyness_median, max(put_lo_median) FILTER (WHERE NOT low_sample) AS cycles_put_lowest_moneyness_worst,
+       median(call_hi_median) FILTER (WHERE NOT low_sample) AS cycles_call_highest_moneyness_median, min(call_hi_median) FILTER (WHERE NOT low_sample) AS cycles_call_highest_moneyness_worst,
+       median(max_gap_median) FILTER (WHERE NOT low_sample) AS cycles_max_gap_median, quantile_cont(max_gap_median, 0.9) FILTER (WHERE NOT low_sample) AS cycles_max_gap_p90,
+       max(max_gap_p95) FILTER (WHERE NOT low_sample) AS cycles_max_gap_p95_worst
+FROM res.va_cycle_strip GROUP BY ALL ORDER BY ticker, maturity_role, dte_group, volume_threshold;
+
+-- name: H_historical_band_coverage
+-- description: cross-cycle distribution of band coverage (see va_hist_band): cycle share min/p10/median/p90, share of cycles with >=90% / >=50% / 0% of chains covered, and the pooled chain share for reference.
+SELECT * FROM res.va_hist_band ORDER BY ticker, maturity_role, dte_group, volume_threshold, band;
+
+-- name: H_weakest_cycles
+-- description: the va_weakest_cycles_n lowest-coverage adequately sampled cycles per ticker x role x DTE group x volume threshold x band.
+SELECT * FROM (
+    SELECT ticker, cycle_current_expiry, cycle_next_expiry, maturity_role, dte_group, volume_threshold, band, n_chains, n_covering, share_covering,
+           row_number() OVER (PARTITION BY ticker, maturity_role, dte_group, volume_threshold, band ORDER BY share_covering, cycle_current_expiry) AS rank_from_worst
+    FROM res.va_cycle_band WHERE NOT low_sample
+) WHERE rank_from_worst <= $va_weakest_cycles_n ORDER BY ticker, maturity_role, dte_group, volume_threshold, band, rank_from_worst;
+
+-- name: H_role_comparison
+-- description: next-maturity versus current-maturity band coverage (cross-cycle median of cycle shares) for each ticker, DTE group, volume threshold and band.
+SELECT a.ticker, a.dte_group, a.volume_threshold, a.band,
+       a.cycle_share_median AS current_role_cycle_median_share, b.cycle_share_median AS next_role_cycle_median_share,
+       b.cycle_share_median - a.cycle_share_median AS next_minus_current,
+       a.n_cycles_adequate AS current_role_cycles_adequate, b.n_cycles_adequate AS next_role_cycles_adequate,
+       a.n_chains AS current_role_chains, b.n_chains AS next_role_chains
+FROM res.va_hist_band a JOIN res.va_hist_band b
+  ON a.ticker = b.ticker AND a.dte_group = b.dte_group AND a.volume_threshold = b.volume_threshold AND a.band = b.band
+WHERE a.maturity_role = 'current' AND b.maturity_role = 'next'
+ORDER BY a.ticker, a.dte_group, a.volume_threshold, a.band;
+
+-- name: H_ticker_comparison
+-- description: ticker versus ticker band coverage (cross-cycle median of cycle shares), per maturity role, DTE group, volume threshold and band. Never pooled.
+SELECT a.maturity_role, a.dte_group, a.volume_threshold, a.band, a.ticker AS ticker_a, b.ticker AS ticker_b,
+       a.cycle_share_median AS median_cycle_share_a, b.cycle_share_median AS median_cycle_share_b, a.cycle_share_median - b.cycle_share_median AS a_minus_b,
+       a.n_cycles_adequate AS cycles_adequate_a, b.n_cycles_adequate AS cycles_adequate_b, a.n_chains AS chains_a, b.n_chains AS chains_b
+FROM res.va_hist_band a JOIN res.va_hist_band b
+  ON a.maturity_role = b.maturity_role AND a.dte_group = b.dte_group AND a.volume_threshold = b.volume_threshold AND a.band = b.band AND a.ticker < b.ticker
+ORDER BY a.maturity_role, a.dte_group, a.volume_threshold, a.band, ticker_a, ticker_b;

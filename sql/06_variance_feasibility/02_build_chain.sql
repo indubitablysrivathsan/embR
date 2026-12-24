@@ -17,6 +17,9 @@ WITH atm AS (
 )
 SELECT o.ticker, o.win, o.trade_date, o.normalised_expiry,
        any_value(o.near_expiry) AS near_expiry, any_value(o.dte_sessions) AS dte_sessions, any_value(o.dte_bucket) AS dte_bucket,
+       CASE WHEN any_value(o.dte_sessions) IS NULL THEN 'unknown' WHEN any_value(o.dte_sessions) <= 5 THEN '0-5'
+            WHEN any_value(o.dte_sessions) <= 15 THEN '6-15' ELSE '16+' END AS dte_group,
+       any_value(o.cycle_current_expiry) AS cycle_current_expiry, any_value(o.cycle_next_expiry) AS cycle_next_expiry,
        any_value(o.F) AS F, any_value(o.window_start_expiry) AS window_start_expiry, any_value(o.window_end_expiry) AS window_end_expiry,
        o.F IS NOT NULL AS has_forward,
        count(*) AS n_contracts, count(DISTINCT o.strike) AS n_strikes,
@@ -62,7 +65,8 @@ gaps AS (
           FROM strikes)
     GROUP BY ALL
 )
-SELECT b.ticker, b.win, b.trade_date, b.normalised_expiry, b.near_expiry, b.dte_sessions, b.dte_bucket, b.F,
+SELECT b.ticker, b.win, b.trade_date, b.normalised_expiry, b.near_expiry, b.dte_sessions, b.dte_bucket, b.dte_group,
+       b.cycle_current_expiry, b.cycle_next_expiry, b.F,
        b.min_volume, b.sigma_sqrt_t_proxy, b.atm_offset_pct,
        coalesce(a.n_otm_puts, 0) AS n_otm_puts, coalesce(a.n_otm_calls, 0) AS n_otm_calls, coalesce(a.n_atm, 0) AS n_atm,
        a.min_put_strike, a.max_call_strike,

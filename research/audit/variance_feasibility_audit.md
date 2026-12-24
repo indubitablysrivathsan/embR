@@ -1,10 +1,10 @@
 # embR - model-free implied variance: feasibility audit
 
-**Status: implemented and tested on a crafted synthetic market only. The real-database run and review are NOT done; section 6 is empty until they are.**
+**Status: the 2026-10-27/2026-11-23 pair run was validated on the real database. The historical (all cycles) run is implemented and tested on crafted markets; its real-database review is pending and results are in `variance_feasibility_findings.md` once completed.**
 Scope is audit only: no variance-strip estimator, no implied-variance series, no realised variance or VRP. The frozen IV v1.0.0 baseline
 (`research/audit/baselines/iv_v1_0_0/`, `config/methodology.yaml`) is not touched. Audit settings live in `config/variance_audit.yaml`.
 
-Run: `python scripts/run_variance_audit.py` -> `research/audit/variance_feasibility_<run_id>/*.csv` (38 blocks plus `index.csv`).
+Run: `python scripts/run_variance_audit.py` -> `research/audit/variance_feasibility_<run_id>/*.csv` (47 blocks plus `index.csv` and `FINDINGS_DRAFT.md`).
 The baseline label `iv_v0_1_0_proposed` is the frozen IV "v1.0.0": it is derived from the version string `0.1.0-proposed` in `methodology.yaml`, which must not be edited.
 Derived tables `res.va_calendar`, `res.va_obs`, `res.va_chain`, `res.va_chain_liq` are rebuilt on every run; the CSV folder is the record.
 
@@ -60,6 +60,27 @@ current = N and previous = C; each ticker has observations in all three phases; 
 window assignment is consistent. `A_pair_expiry_verification` shows raw vs normalised expiries, windows rows and map rows around both dates for manual confirmation.
 Restricting to a single pair shrinks the audit to roughly one cycle: set both pair settings to null to audit all history with the same calendar fix.
 
+## 1b. Rolling monthly cycles (historical audit)
+
+Default config is `va_pair_current_expiry: null / va_pair_next_expiry: null` = every monthly cycle in the history. The single-pair mode remains as a spot check.
+
+- **Cycle** = (ticker, C), with N = the successor of C in `monthly_expiry_windows` (`N.previous_expiry = C`). Each chain is attributed to exactly one cycle: the one whose C is the
+  current monthly expiry on that date (`cycle_current_expiry` = `near_expiry`). Role `current` = contract expiring at C; role `next` = contract expiring at N.
+- **Three phases per cycle:** (1) C in its own cycle = role current of this cycle; (2) N during C's cycle = role next of this cycle; (3) N in its own cycle = role current of the
+  FOLLOWING cycle. Phase 3 is a lookup (`va_cycles.n_chains_phase3_next_maturity_in_own_cycle`), not a copy, so pooling across cycles never counts an observation twice and the
+  next contract is not truncated when its own cycle begins.
+- **No leakage:** a contract expiring after N never enters C's cycle (hard check `no_contract_expires_after_cycle_next_expiry`).
+- **Edges:** the first cycle is the earliest expiry that has a previous expiry (an expiry without one has no window); the last cycle has role current only if N is not in the windows view
+  (`next_maturity_not_in_windows`). Rows whose expiry has no calendar index (beyond `va_schedule_known_through`) are not selected (`dte_unresolvable_beyond_known_calendar`) and are reported.
+- **`A_cycle_validation`** (hard; failures abort after the CSVs are written): non-null/non-negative DTE, unique keys, one cycle per chain, role/expiry consistency, no later maturities,
+  successor in windows, dates inside windows; plus `info_*` rows for first/last/incomplete cycles.
+- **`A_dte_validation`** now has `check_type`: `sessions_per_calendar_day_above_0.4` is a **diagnostic** (evidence only; a low session/calendar-day ratio can be legitimate). The calendar is not altered for it.
+
+**Historical outputs (`H_*`):** `H_cycle_inventory`, `H_cycle_strip`, `H_cycle_band_coverage` keep the cycle-level results; `H_historical_strip_summary` and `H_historical_band_coverage`
+give cross-cycle distributions (adequately sampled cycle cells only, with `n_cycles_total`, `n_cycles_adequate`, `n_chains`); `H_weakest_cycles` lists the worst cycles per cell;
+`H_role_comparison` (next vs current) and `H_ticker_comparison` (never pooled). DTE group for cycle cells: `0-5`, `6-15`, `16+` sessions. Every G block also carries `low_sample`
+(fewer than `va_min_chains_group` chains) and the cycle cells use `va_min_chains_cycle`. The five volume thresholds and the G definitions are unchanged.
+
 ## 2. Output index
 
 | Component | Blocks | Question answered |
@@ -70,6 +91,7 @@ Restricting to a single pair shrinks the audit to roughly one cycle: set both pa
 | D. Liquidity and price quality | `D_volume_distribution`, `D_price_validity`, `D_stale_evidence` | Volume by moneyness/DTE, invalid premiums, threshold sensitivity, staleness evidence. |
 | E. Bounds | `E_bounds_summary`, `E_bounds_magnitude`, `E_bounds_worst` | Violation counts by rate, size in points and ticks, worst cases. |
 | F. Parity | `F_parity_summary`, `F_parity_exceedance`, `F_parity_rate_sensitivity` | Parity deviation by DTE, moneyness, pair liquidity; how much a rate assumption explains. |
+| H. Historical aggregation | `H_cycle_inventory`, `H_cycle_strip`, `H_cycle_band_coverage`, `H_historical_strip_summary`, `H_historical_band_coverage`, `H_weakest_cycles`, `H_role_comparison`, `H_ticker_comparison` | Is coverage stable across cycles or carried by a few? How do current and next maturity, and the two tickers, differ? Which cycles are weakest? |
 | G. Integration feasibility | `G_strike_counts`, `G_truncation_points`, `G_band_coverage`, `G_sd_coverage`, `G_gap_distribution` | Does the OTM strip reach +/-1-20% of F, +/-1-4 straddle-sd, with what gaps, at each liquidity threshold? |
 
 ## 3. Tests (synthetic, known answers)

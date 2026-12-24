@@ -34,7 +34,7 @@ def main() -> int:
         return 2
     print(f"Variance audit {run_id}: {result['candidate_observations']:,} candidate / {result['observations']:,} selected observations, "
           f"{result['chains']:,} chains, {result['scheduled_sessions']} scheduled sessions, pair validation {result['pair_validation']}, "
-          f"{result['blocks']} CSVs\nOutput: {result['out_dir']}")
+          f"{result['blocks']} CSVs\nOutput: {result['out_dir']}\nDraft findings: {result['findings_draft']}")
     return 0
 
 

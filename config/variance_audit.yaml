@@ -30,7 +30,8 @@ va_known_holidays: ["2023-06-29"]                            # Bakri Id; confirm
 va_known_sessions: ["2020-02-01", "2025-02-01"]              # Saturday Union Budget sessions
 va_min_gap_run: 3                                            # report runs of >= this many consecutive missing weekdays
 
-# ---- Maturity-pair scope (set both to null to audit every cycle in the history) ----
+# ---- Maturity-pair scope. DEFAULT null/null = rolling pairs over EVERY monthly cycle in the history. ----
+# Setting both to dates restricts the audit to one pair as a spot check (validated 2026-10-27 / 2026-11-23: last-Tuesday 2026-11-24 is an NSE holiday).
 # The selected pair is (current maturity C, next maturity N). Selected observations are:
 #   C contracts observed in (previous expiry of C, C]            -> pair_current_maturity
 #   N contracts observed on those same dates                     -> pair_next_maturity_during_current_cycle
@@ -38,7 +39,7 @@ va_min_gap_run: 3                                            # report runs of >=
 # Nothing expiring after N (e.g. the 2026-12-29 contract) is selected. There is NO trade-date cutoff.
 # Verify both dates against the normalised expiry mapping: see A_pair_expiry_verification / A_pair_validation.
 va_pair_current_expiry: "2026-10-27"
-va_pair_next_expiry: "2026-11-23"     # last-Tuesday expiry 2026-11-24 is an NSE holiday, so the normalised expiry is the prior session
+va_pair_next_expiry: "2026-11-23"
 
 # ---- Scheduled sessions beyond the last observed market date ----
 # Sessions are NEVER invented inside the observed range. Only dates after the last observed trade date and up to the latest expiry the audit needs
@@ -50,3 +51,12 @@ va_pair_next_expiry: "2026-11-23"     # last-Tuesday expiry 2026-11-24 is an NSE
 va_scheduled_holidays: ["2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25"]
 va_scheduled_special_sessions: ["2026-11-08"]
 va_expiry_map_view: ref.expiry_date_map
+
+# ---- Historical (rolling-cycle) audit ----
+# Scheduled sessions are generated only up to this date (the last date the holiday list above is known to cover). Expiries beyond it keep a NULL
+# DTE, are NOT selected (exclusion_reason = dte_unresolvable_beyond_known_calendar) and are reported in A_selection_summary.
+va_schedule_known_through: "2026-12-31"
+# Sample-size guards. Shares computed on fewer chains are flagged low_sample and excluded from cross-cycle distributions (never silently hidden).
+va_min_chains_group: 30        # pooled groups (G_* blocks)
+va_min_chains_cycle: 5         # one cycle x role x DTE group x volume threshold cell
+va_weakest_cycles_n: 5         # how many worst cycles H_weakest_cycles lists per cell

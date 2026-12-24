@@ -180,7 +180,8 @@ def test_trading_session_dte_weekends_holidays_and_expiry_day(audited):
     assert got[(D(2024, 3, 7), D(2024, 3, 28))] == 13                       # Mar 8 and Mar 25 are holidays: 11-15, 18-22, 26-28
     # every DTE integrity check passes
     checks = {r["check_name"]: r for r in out["A_dte_validation"]}
-    assert all(int(r["n_violations"]) == 0 for r in checks.values()), checks
+    assert all(int(r["n_violations"]) == 0 for r in checks.values() if r["check_type"] == "hard"), checks
+    assert checks["sessions_per_calendar_day_above_0.4"]["check_type"] == "diagnostic"   # evidence only, never a failure
     assert int(checks["expiry_day_dte_is_zero"]["n_checked"]) > 0
 
 
@@ -304,7 +305,7 @@ def test_integration_feasibility_strip(audited):
 
 def test_every_block_written_with_identifiers_and_index(audited):
     _, settings, result, out = audited
-    assert result["blocks"] == len(out) - 1 == 38 and "index" in out
+    assert result["blocks"] == len(out) - 1 == 47 and "index" in out
     for name in ("A_window_summary", "B_chain_strike_counts", "C_otm_availability", "D_volume_distribution", "E_bounds_summary",
                  "F_parity_summary", "G_strike_counts"):
         assert out[name], name

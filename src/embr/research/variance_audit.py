@@ -16,11 +16,12 @@ import duckdb
 
 from ..config import Settings
 from ..db import execute_block, load_blocks, run_sql_file
+from .variance_summary import write_findings_draft
 
 log = logging.getLogger(__name__)
 
 BUILD_FILES = ("06_variance_feasibility/00_build_calendar.sql", "06_variance_feasibility/01_build_obs.sql",
-               "06_variance_feasibility/02_build_chain.sql")
+               "06_variance_feasibility/02_build_chain.sql", "06_variance_feasibility/03_build_cycles.sql")
 CHECKS_FILE = "06_variance_feasibility/10_checks.sql"
 
 _IDENT = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}$")
@@ -116,10 +117,17 @@ def run_checks(con: duckdb.DuckDBPyConnection, settings: Settings, views: dict[s
     return out_dir, rows_per_block
 
 
+VALIDATION_BLOCKS = ("A_pair_validation", "A_cycle_validation")
+
+
 def pair_validation_failures(out_dir: Path) -> list[str]:
-    """Names of failed rows in A_pair_validation (empty list = all passed)."""
-    with open(out_dir / "A_pair_validation.csv", newline="", encoding="utf-8") as fh:
-        return [f"{r['check_name']} ({r['n_violations']} violations: {r['detail']})" for r in csv.DictReader(fh) if r["passed"] != "True"]
+    """Failed hard checks in the pair and cycle validation blocks (empty list = all passed)."""
+    failed = []
+    for block in VALIDATION_BLOCKS:
+        with open(out_dir / f"{block}.csv", newline="", encoding="utf-8") as fh:
+            failed += [f"{block}: {r['check_name']} ({r['n_violations']} violations: {r['detail']})"
+                       for r in csv.DictReader(fh) if r["passed"] != "True"]
+    return failed
 
 
 def run_variance_audit(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str) -> dict:
@@ -129,5 +137,6 @@ def run_variance_audit(con: duckdb.DuckDBPyConnection, settings: Settings, run_i
     out_dir, rows = run_checks(con, settings, views, run_id)
     failed = pair_validation_failures(out_dir)
     if failed:
-        raise VarianceAuditError(f"Maturity-pair validation FAILED (CSVs written to {out_dir}):\n  - " + "\n  - ".join(failed))
-    return {**built, "out_dir": str(out_dir), "blocks": len(rows), "rows_per_block": rows, "pair_validation": "passed"}
+        raise VarianceAuditError(f"Maturity-pair/cycle validation FAILED (CSVs written to {out_dir}):\n  - " + "\n  - ".join(failed))
+    draft = write_findings_draft(out_dir, run_id)
+    return {**built, "out_dir": str(out_dir), "blocks": len(rows), "rows_per_block": rows, "pair_validation": "passed", "findings_draft": str(draft)}
