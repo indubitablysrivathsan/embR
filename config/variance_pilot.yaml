@@ -1,0 +1,36 @@
+# Model-free implied variance ESTIMATOR PILOT (research pilot; not production methodology; not an India VIX replication).
+# Separate from methodology.yaml (frozen IV v1.0.0) and from variance_audit.yaml (feasibility audit). Leaf names are SQL parameters: vp_ prefix, globally unique.
+#
+# Formula (per ticker x trade date x normalised expiry x scenario):
+#   sigma^2 = (2 e^{rT} / T) * sum_i (dK_i / K_i^2) Q(K_i)  -  (1/T) (F/K0 - 1)^2
+# F = normalised futures close (baseline; the parity-implied forward is a DIAGNOSTIC only). K0 = highest LISTED strike <= F (liquidity independent, so scenarios are comparable).
+# Q = OTM put close below K0, OTM call close above K0, mean of put and call close at K0 (single qualifying leg is used and flagged). Premium = option close (not a mid).
+# dK_i = (K_{i+1} - K_{i-1}) / 2 for interior included strikes, K_2 - K_1 and K_n - K_{n-1} at the endpoints (neighbours are the INCLUDED strikes: no strike is interpolated).
+# T = calendar days (expiry date - trade date) / vp_day_count_basis. Observation and settlement are both taken at 15:30 IST (EOD close and NSE expiry-day close), so only dates enter.
+# An expiry-day observation therefore has T = 0 and fails as nonpositive_maturity. Trading-session DTE is carried as a diagnostic only.
+
+# ---- scenarios ----
+vp_volume_thresholds: [0, 1, 10, 100, 1000]   # 0 = priced (close > 0) only; sensitivity scenarios, NOT eligibility rules
+vp_rate_base: 0.06                            # flat, continuously compounded
+vp_rate_sensitivity: [0.05, 0.07]
+vp_day_count_basis: 365.0
+
+# ---- structural requirements (hard failures: a variance cannot be formed without them) ----
+vp_min_strikes_total: 3                       # at least one OTM put, K0 and one OTM call
+
+# ---- quality warnings (documented diagnostics; they never remove a result) ----
+vp_warn_min_strikes: 10
+vp_warn_gap_pct: 0.02                         # largest adjacent included-strike gap as a fraction of F
+vp_warn_min_wing: 0.05                        # lowest put should reach 5% below F, highest call 5% above
+vp_warn_wing_ratio: 2.0                       # wing reach ratio (larger/smaller) beyond this = asymmetric
+vp_warn_stale_share: 0.25                     # share of included strikes with an unchanged close on zero volume
+vp_warn_forward_diff_bps: 10                  # |parity forward - futures forward| in bps of F
+vp_contribution_bands: [0.05, 0.10]           # share of the strip sum contributed by strikes farther than this from F
+
+# ---- reporting ----
+vp_detail_threshold: 100                      # strike-level detail is exported for one representative chain per ticker and role at this threshold ...
+vp_detail_target_dte_sessions: 15             # ... the successful chain closest to this trading-session DTE (ties: latest date), for ALL thresholds
+vp_min_chains_group: 30                       # pooled groups below this are flagged low_sample
+vp_stability_threshold: 100                   # volume threshold used for the day-to-day stability block
+vp_context_iv_table: res.iv_v0_1_0_proposed   # frozen IV baseline view (read only); the context block is skipped if it does not exist
+vp_min_chains_cycle: 5                        # one cycle x role x threshold cell below this is flagged low_sample

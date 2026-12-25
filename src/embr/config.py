@@ -13,7 +13,7 @@ import yaml
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_FILES = ("settings.yaml", "universe.yaml", "methodology.yaml")
 # Loaded when present. Kept out of methodology.yaml so the frozen IV baseline's methodology file stays byte-identical.
-OPTIONAL_CONFIG_FILES = ("variance_audit.yaml",)
+OPTIONAL_CONFIG_FILES = ("variance_audit.yaml", "variance_pilot.yaml")
 
 
 class ConfigError(RuntimeError):
@@ -54,6 +54,7 @@ class Settings:
     config_hash: str
     log_level: str = "INFO"
     variance_audit: dict = field(default_factory=dict)
+    variance_pilot: dict = field(default_factory=dict)
 
     # ---- versions -------------------------------------------------------
     @property
@@ -104,6 +105,7 @@ class Settings:
         params: dict[str, Any] = {}
         _flatten_leaves(self.methodology, params)
         _flatten_leaves(self.variance_audit, params)  # raises on a leaf name that also exists in methodology.yaml
+        _flatten_leaves(self.variance_pilot, params)
         ex = self.settings["extract"]
         params.update(
             tickers=self.tickers(groups),
@@ -162,6 +164,7 @@ def load_settings(root: Path | None = None, env: Mapping[str, str] | None = None
         universe=_yaml("universe.yaml"),
         methodology=_yaml("methodology.yaml"),
         variance_audit=_yaml("variance_audit.yaml") if (config_dir / "variance_audit.yaml").is_file() else {},
+        variance_pilot=_yaml("variance_pilot.yaml") if (config_dir / "variance_pilot.yaml").is_file() else {},
         config_hash=_config_hash(config_dir),
         log_level=environ.get("EMBR_LOG_LEVEL", "INFO").upper(),
     )

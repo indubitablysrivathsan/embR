@@ -25,6 +25,6 @@ dist/
 research/audit/*.csv
 research/figures/*
 !research/figures/.gitkeep
-research/audit/variance_feasibility_*/
 research/audit/iv_validation_*/
-
+research/audit/variance_feasibility_*/
+research/audit/variance_pilot_*/
