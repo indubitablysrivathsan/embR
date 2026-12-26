@@ -1,0 +1,14 @@
+# FREEZE CANDIDATE, pending verification against the local database. Eligibility only: it never changes an estimate.
+status: freeze_candidate
+policy_id: vpf_candidate_w10_k0traded
+estimator_k0_policy: k0_two_leg            # pilot rows the layer reads (both K0 legs need a positive close)
+k0_min_volume_each_leg: 1                  # "traded"; independent of the wing threshold
+primary_wing_threshold: 10
+sensitivity_wing_thresholds: [1, 100]
+populations:                               # never pooled
+  - {ticker: NIFTY, maturity_role: current, population: primary}
+  - {ticker: BANKNIFTY, maturity_role: current, population: primary}
+  - {ticker: NIFTY, maturity_role: next, population: conditional_secondary}
+  - {ticker: BANKNIFTY, maturity_role: next, population: experimental}
+stress_periods:
+  covid_2020: ["2020-02-15", "2020-06-30"]
