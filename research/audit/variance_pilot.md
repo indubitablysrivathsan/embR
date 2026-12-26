@@ -131,7 +131,22 @@ Compares every common file (floats with relative tolerance 1e-12, run ids ignore
 
 A K0 / wing liquidity recommendation will be written only after these outputs from the real run have been reviewed, and any adopted policy would receive a new version and config, not an edit of this pilot.
 
-## 8. Tests (125 in the suite, plus the policy tests)
+## 8. Tests (132 in the suite, including the policy and review tests)
 
 Added: policy unit tests (two-leg requirement, single leg, invalid policy); `test_variance_policies.py` (hand-computed K0 cases A-E: thin put, both legs thin, invalid put, a gap, zero-volume wings; paired gained/lost/common counts; comparability invariants on every comparison block; gap units, multiples and the strip-sum decomposition; the modal-not-minimum normal interval; verification catching tampering; the verifier not importing the estimator; run comparison ignoring run ids and detecting drift; policy invariants in the hard validation).
 Mutating the two-leg rule, the K0 exemption, the K0 override, and the normal-interval rule each fails tests.
+
+## 9. Read-only review of an existing run
+
+    python scripts/review_pilot_policy.py <latest_run_id>
+
+Re-estimates nothing and opens the database read-only. It refuses to run unless `VP_run_fingerprint.csv` of that run matches the current `res.vp_*` tables. Output: `research/audit/variance_pilot_<run_id>_review/`.
+
+| File | Question |
+|---|---|
+| `VPR_k0_common_change` | How much do common chains change under `k0_two_leg`, split by whether the baseline used one K0 leg or both (both = identical by construction)? |
+| `VPR_recovered_quality` | Are recovered chains like common chains in level, strike count, wing reach, gaps and contribution shares, within DTE group? |
+| `VPR_recovered_continuity` | Are day-to-day changes into and between recovered chains larger than between common chains? |
+| `VPR_threshold_common`, `VPR_threshold_tails` | Thresholds 1, 10, 100 under `k0_two_leg` on one three-way common sample. |
+| `VPR_verification_coverage` | Independent reconstructions by policy, threshold and outcome. Strike-by-strike comparison covers the detail chains only; the parity forward and gap metrics are not independently rebuilt. |
+
