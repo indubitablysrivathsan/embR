@@ -1,0 +1,15 @@
+# Expiry-matched realised variance (NOT frozen until the real-data audit is complete). Changes no estimate and no eligibility rule.
+status: draft_pending_real_data_audit
+method_id: rv_close_to_close_act365_v1
+day_count_basis: 365                 # same ACT/365 calendar maturity as the implied estimator
+frozen_pilot_run_id: "20261226T111249Z-9518"
+frozen_policy_id: vpf_candidate_w10_k0traded
+expected_eligible:                   # frozen universe: any difference is a hard failure
+  BANKNIFTY/current: 2563
+  BANKNIFTY/next: 1837
+  NIFTY/current: 2568
+  NIFTY/next: 2304
+warn_abs_log_return: 0.08            # diagnostic warning only, never a filter
+warn_prev_close_rel_tol: 0.0001      # reported prev_close against the previous session's close (warning only)
+extreme_n: 20
+reconcile_rel_tol: 0.000000001
