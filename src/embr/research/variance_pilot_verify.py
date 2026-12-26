@@ -47,6 +47,9 @@ def reconstruct(raw, F, cal_days, rate, thr, policy, basis, min_strikes, call_co
     out = dict(status="failed", reason=None, k0=math.nan, q0=math.nan, n_put=0, n_call=0, points=[], dks=[], term1=math.nan, corr=math.nan, var=math.nan, iv=math.nan,
                strip_sum=math.nan)
     T = cal_days / basis if cal_days is not None and not math.isnan(cal_days) else math.nan
+    if len(px) != len(raw):          # same precedence as the pilot: a duplicate contract pre-empts every other reason
+        out["reason"] = "duplicate_contract"
+        return out
     if F is None or math.isnan(F) or F <= 0:
         out["reason"] = "invalid_forward"
         return out

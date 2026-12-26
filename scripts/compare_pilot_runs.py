@@ -37,6 +37,8 @@ def main() -> int:
     bad = [r for r in res if r["status"] == "different"]
     for r in res:
         print(f"{r['status']:<18} {r['file']:<40} rows {r['n_rows_a']}/{r['n_rows_b']} cells {r['n_cells']} max_rel_diff {r['max_rel_diff']:.3g} {r['first_mismatch']}")
+        if r["record_a"]:
+            print(f"    run a: {r['record_a']}\n    run b: {r['record_b']}")
     both = [r for r in res if r["status"] in ("identical", "numerically_equal", "different")]
     print(f"\n{len(both)} common files compared, {len(bad)} different, {sum(r['status'].startswith('only') for r in res)} present in only one run.")
     if args.out:

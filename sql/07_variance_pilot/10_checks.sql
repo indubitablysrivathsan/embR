@@ -78,7 +78,7 @@ ORDER BY r.ticker, r.maturity_role, r.volume_threshold, n_chains DESC, r.failure
 SELECT ticker, maturity_role, trade_date, normalised_expiry, volume_threshold, failure_class, failure_reason, forward, k0, n_listed_strikes, n_strikes, n_put_strikes, n_call_strikes,
        maturity_years, variance_raw
 FROM res.vp_chain_results WHERE rate_scenario = 'base' AND status = 'failed'
-QUALIFY row_number() OVER (PARTITION BY ticker, failure_reason ORDER BY trade_date DESC, volume_threshold DESC, maturity_role) = 1
+QUALIFY row_number() OVER (PARTITION BY ticker, failure_reason ORDER BY trade_date DESC, volume_threshold DESC, maturity_role, normalised_expiry) = 1
 ORDER BY ticker, failure_reason;
 
 -- name: VP_warning_summary
@@ -204,7 +204,7 @@ WITH m AS (
 SELECT a.maturity_role, a.dte_group, a.volume_threshold, a.ticker AS ticker_a, b.ticker AS ticker_b, a.iv_median AS iv_median_a, b.iv_median AS iv_median_b,
        100 * (a.iv_median - b.iv_median) AS a_minus_b_vol_pts, a.n_ok AS n_ok_a, b.n_ok AS n_ok_b, least(a.n_ok, b.n_ok) < $vp_min_chains_group AS low_sample
 FROM m a JOIN m b ON a.maturity_role = b.maturity_role AND a.dte_group = b.dte_group AND a.volume_threshold = b.volume_threshold AND a.ticker < b.ticker
-ORDER BY a.maturity_role, a.dte_group, a.volume_threshold;
+ORDER BY a.maturity_role, a.dte_group, a.volume_threshold, ticker_a, ticker_b;
 
 -- name: VP_stability
 -- description: day-to-day change of the per-expiry estimate for the same contract expiry on consecutive trading sessions (threshold vp_stability_threshold, base rate, both ok). Large changes are reported, never removed.

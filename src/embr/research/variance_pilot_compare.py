@@ -32,7 +32,7 @@ def compare_runs(dir_a: Path, dir_b: Path, rel_tol: float = 1e-12) -> list[dict]
     out = []
     for n in names:
         pa, pb = dir_a / n, dir_b / n
-        rec = dict(file=n, status="", n_rows_a=0, n_rows_b=0, n_cells=0, n_mismatches=0, max_rel_diff=0.0, first_mismatch="")
+        rec = dict(file=n, status="", n_rows_a=0, n_rows_b=0, n_cells=0, n_mismatches=0, max_rel_diff=0.0, first_mismatch="", record_a="", record_b="")
         if not pa.exists() or not pb.exists():
             rec["status"] = "only_in_a" if pa.exists() else "only_in_b"
             out.append(rec)
@@ -64,10 +64,14 @@ def compare_runs(dir_a: Path, dir_b: Path, rel_tol: float = 1e-12) -> list[dict]
                         rec["n_mismatches"] += 1
                         if not rec["first_mismatch"]:
                             rec["first_mismatch"] = f"row {i}, column {A[0][j]}: {u!r} vs {v!r}"
+                            rec["record_a"] = "; ".join(f"{h}={c}" for h, c in zip(A[0], x))
+                            rec["record_b"] = "; ".join(f"{h}={c}" for h, c in zip(A[0], y))
                     elif rel > rec["max_rel_diff"]:
                         rec["max_rel_diff"] = rel
                     if math.isinf(rel) and not ok:
                         rec["max_rel_diff"] = math.inf
             rec["status"] = "different" if rec["n_mismatches"] else ("identical" if exact else "numerically_equal")
+            if rec["n_mismatches"] and sorted(tuple(c.replace(ra, "<RUN>") for c in r) for r in A[1:]) == sorted(tuple(c.replace(rb, "<RUN>") for c in r) for r in B[1:]):
+                rec["first_mismatch"] += " [same rows, different order; still reported as different]"
         out.append(rec)
     return out

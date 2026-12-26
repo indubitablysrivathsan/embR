@@ -1,0 +1,20 @@
+# Eligibility SENSITIVITY review (read-only). Every value is a sensitivity parameter, NOT a rule; nothing is selected or frozen.
+# Kept outside settings/config hashing: it never changes how anything is estimated.
+thresholds: [1, 10, 100]          # 1 and 10 are the focus, 100 is the comparison
+single_criteria:                  # each value is applied on its own. min_* keeps values >= level, max_* keeps values <= level
+  min_put_strikes: [3, 5, 8]
+  min_call_strikes: [3, 5, 8]
+  max_gap_multiple: [2, 5, 10]
+  max_gap_pct: [0.02, 0.03, 0.05]
+  max_gap_excess_share: [0.10, 0.25, 0.50]
+  max_stale_contribution: [0.01, 0.05, 0.25]           # share of strip sum from stale-like strikes (unchanged close AND zero volume)
+  max_stale_strike_share: [0.10, 0.25]
+  max_unchanged_contribution: [0.10, 0.25, 0.50]       # share of strip sum from strikes with an unchanged close, whatever the volume
+  min_put_reach: [0.03, 0.05, 0.08]                    # lowest put at least this far below F
+  min_call_reach: [0.03, 0.05, 0.08]
+combined:
+  loose:  {min_put_strikes: 3, min_call_strikes: 3, max_gap_multiple: 10, max_gap_excess_share: 0.50}
+  medium: {min_put_strikes: 5, min_call_strikes: 5, max_gap_multiple: 10, max_gap_excess_share: 0.25, max_stale_contribution: 0.05, min_put_reach: 0.03, min_call_reach: 0.03}
+  strict: {min_put_strikes: 8, min_call_strikes: 8, max_gap_multiple: 5, max_gap_excess_share: 0.10, max_stale_contribution: 0.01, min_put_reach: 0.05, min_call_reach: 0.05}
+example_groups: [[BANKNIFTY, next]]     # recovered chains of these groups are exported strike by strike
+examples_per_kind: 3

@@ -131,7 +131,7 @@ Compares every common file (floats with relative tolerance 1e-12, run ids ignore
 
 A K0 / wing liquidity recommendation will be written only after these outputs from the real run have been reviewed, and any adopted policy would receive a new version and config, not an edit of this pilot.
 
-## 8. Tests (132 in the suite, including the policy and review tests)
+## 8. Tests (145 in the suite, including the policy, review, determinism and eligibility tests)
 
 Added: policy unit tests (two-leg requirement, single leg, invalid policy); `test_variance_policies.py` (hand-computed K0 cases A-E: thin put, both legs thin, invalid put, a gap, zero-volume wings; paired gained/lost/common counts; comparability invariants on every comparison block; gap units, multiples and the strip-sum decomposition; the modal-not-minimum normal interval; verification catching tampering; the verifier not importing the estimator; run comparison ignoring run ids and detecting drift; policy invariants in the hard validation).
 Mutating the two-leg rule, the K0 exemption, the K0 override, and the normal-interval rule each fails tests.
@@ -150,3 +150,33 @@ Re-estimates nothing and opens the database read-only. It refuses to run unless 
 | `VPR_threshold_common`, `VPR_threshold_tails` | Thresholds 1, 10, 100 under `k0_two_leg` on one three-way common sample. |
 | `VPR_verification_coverage` | Independent reconstructions by policy, threshold and outcome. Strike-by-strike comparison covers the detail chains only; the parity forward and gap metrics are not independently rebuilt. |
 
+
+## 10. Determinism: tied rows and failure precedence
+
+`VPX_policy_transitions` differed between two real runs because it was sorted only down to `n_chains`; rows with equal counts came out in either order. The comparison script aligns rows by **position**, deliberately, so output order must be fully specified. `VPX_policy_transitions`, `VPX_policy_failures`, `VPX_gap_examples`, `VP_ticker_comparison` and `VP_failure_examples` now sort on complete keys. Estimates and failure reasons are unchanged.
+
+When several failure conditions hold, the first in `variance_strip.FAILURE_PRECEDENCE` is reported. Reasons are never merged.
+
+`VP_input_fingerprint.csv` (new) hashes `res.va_obs` and `res.va_calendar`. Runs made before it cannot be compared on inputs.
+
+**Status: open** until two real-database runs compare identical.
+
+## 11. Eligibility sensitivity review (read-only; nothing adopted)
+
+    python scripts/review_pilot_eligibility.py <latest_run_id>
+
+`k0_two_leg` at thresholds 1 and 10, with 100 for comparison. Levels are in `config/variance_eligibility.yaml`. Raw results are not changed. Output: `research/audit/variance_pilot_<run_id>_eligibility/`.
+
+| File | Content |
+|---|---|
+| `VPE_summary` | All successful chains and each filter: retention, iv quantiles, iv of rejected chains, split into baseline_ok and recovered. |
+| `VPE_cycle_coverage`, `VPE_continuity` | Cycles kept or lost; consecutive-session iv changes where both days pass. |
+| `VPE_rejections` | Which criterion of each combined set rejects chains, alone or with others. |
+| `VPE_chain_metrics` | One row per successful chain and threshold with every filter quantity. |
+| `VPE_example_chains`, `VPE_example_strikes` | Extreme, sparse and typical recovered chains, strike by strike. |
+| `VPE_reconstruction` | Independent rebuild of **every** `k0_two_leg` chain at these thresholds, failures included. |
+
+Reading notes:
+- At thresholds of 1 or more, a zero-volume wing is excluded, so `stale_contribution` can only come from K0 legs. `unchanged_contribution` (unchanged close at any volume) is a broader proxy and does not prove a price is stale.
+- Gap excess is a share of the strip sum. `gap_excess_share_of_variance` rescales it by term1 / variance.
+- Continuity after filtering is a conditional sample: read it with the number of pairs retained. A smoother series is not evidence that a filter is right.

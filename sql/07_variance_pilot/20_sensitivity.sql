@@ -20,7 +20,7 @@ SELECT r.k0_policy, r.ticker, r.maturity_role, r.volume_threshold, r.failure_cla
 FROM res.vp_policy_all r JOIN (SELECT k0_policy, ticker, maturity_role, volume_threshold, count(*) AS n FROM res.vp_policy_all GROUP BY ALL) t
   ON t.k0_policy = r.k0_policy AND t.ticker = r.ticker AND t.maturity_role = r.maturity_role AND t.volume_threshold = r.volume_threshold
 WHERE r.status = 'failed' GROUP BY r.k0_policy, r.ticker, r.maturity_role, r.volume_threshold, r.failure_class, r.failure_reason
-ORDER BY r.ticker, r.maturity_role, r.volume_threshold, r.k0_policy, n_chains DESC;
+ORDER BY r.ticker, r.maturity_role, r.volume_threshold, r.k0_policy, n_chains DESC, r.failure_class, r.failure_reason;
 
 -- name: VPX_policy_warnings
 -- description: quality warnings on successful chains per policy (share of successful chains).
@@ -79,7 +79,7 @@ SELECT p.k0_policy AS policy, b.ticker, b.maturity_role, b.volume_threshold, b.s
        p.status AS policy_status, coalesce(p.failure_reason, '') AS policy_reason, count(*) AS n_chains
 FROM res.vp_chain_results b JOIN res.vp_policy_results p ON p.ticker = b.ticker AND p.trade_date = b.trade_date AND p.normalised_expiry = b.normalised_expiry
      AND p.volume_threshold = b.volume_threshold
-WHERE b.rate_scenario = 'base' GROUP BY ALL ORDER BY b.ticker, b.maturity_role, b.volume_threshold, policy, n_chains DESC;
+WHERE b.rate_scenario = 'base' GROUP BY ALL ORDER BY b.ticker, b.maturity_role, b.volume_threshold, policy, n_chains DESC, baseline_status, baseline_reason, policy_status, policy_reason;
 
 -- name: VPX_single_leg_k0
 -- description: single-leg K0 tested separately: chains where k0_any_leg succeeds with ONE usable K0 leg (flagged), and how their estimates compare with baseline on the common sample.
@@ -159,7 +159,7 @@ SELECT r.ticker, r.maturity_role, r.trade_date, r.normalised_expiry, r.dte_sessi
 FROM res.vp_chain_results r JOIN piv p ON p.ticker = r.ticker AND p.trade_date = r.trade_date AND p.normalised_expiry = r.normalised_expiry
 WHERE r.rate_scenario = 'base' AND r.status = 'ok' AND r.volume_threshold = $vp_gap_example_threshold AND r.max_gap_multiple IS NOT NULL
 QUALIFY row_number() OVER (PARTITION BY r.ticker, r.maturity_role ORDER BY r.max_gap_multiple DESC, r.trade_date DESC, r.normalised_expiry) <= $vp_gap_examples_per_group
-ORDER BY r.ticker, r.maturity_role, r.max_gap_multiple DESC;
+ORDER BY r.ticker, r.maturity_role, r.max_gap_multiple DESC, r.trade_date DESC, r.normalised_expiry;
 
 -- name: VP_run_fingerprint
 -- description: determinism fingerprint: row counts, successes, rounded variance sums and an md5 of the ordered (key, status, reason, rounded variance) rows per table, policy, rate scenario and threshold. Two runs on the same data must match exactly.
@@ -171,3 +171,16 @@ SELECT table_name, k0_policy, rate_scenario, volume_threshold, count(*) AS n_row
        md5(string_agg(concat_ws('|', ticker, maturity_role, CAST(trade_date AS VARCHAR), CAST(normalised_expiry AS VARCHAR), status, coalesce(failure_reason, ''),
                                 coalesce(CAST(round(variance, 12) AS VARCHAR), '')), chr(10) ORDER BY ticker, maturity_role, trade_date, normalised_expiry)) AS row_md5
 FROM u GROUP BY ALL ORDER BY ALL;
+
+-- name: VP_input_fingerprint
+-- description: fingerprint of the INPUTS the estimator read: row count and an md5 over the sorted per-row md5s of res.va_obs and res.va_calendar, so two runs can be told apart as different inputs or different outputs.
+WITH h AS (
+    SELECT 'va_obs' AS table_name, md5(concat_ws('|', ticker, win, coalesce(CAST(trade_date AS VARCHAR), 'NULL'), coalesce(CAST(normalised_expiry AS VARCHAR), 'NULL'),
+           coalesce(CAST(cycle_current_expiry AS VARCHAR), 'NULL'), coalesce(CAST(cycle_next_expiry AS VARCHAR), 'NULL'), coalesce(CAST(strike AS VARCHAR), 'NULL'), coalesce(option_type, 'NULL'),
+           coalesce(CAST(close AS VARCHAR), 'NULL'), coalesce(CAST(volume AS VARCHAR), 'NULL'), coalesce(CAST(prev_close AS VARCHAR), 'NULL'), coalesce(CAST(prev_gap_sessions AS VARCHAR), 'NULL'),
+           coalesce(CAST(F AS VARCHAR), 'NULL'), coalesce(CAST(dte_sessions AS VARCHAR), 'NULL'), coalesce(CAST(dte_calendar_days AS VARCHAR), 'NULL'))) AS row_hash
+    FROM res.va_obs
+    UNION ALL
+    SELECT 'va_calendar', md5(concat_ws('|', CAST(trade_date AS VARCHAR), CAST(session_idx AS VARCHAR), session_source)) FROM res.va_calendar
+)
+SELECT table_name, count(*) AS n_rows, md5(string_agg(row_hash, '' ORDER BY row_hash)) AS content_md5 FROM h GROUP BY table_name ORDER BY table_name;

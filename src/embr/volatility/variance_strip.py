@@ -24,6 +24,14 @@ OK, FAILED = "ok", "failed"
 INVALID_INPUT, INSUFFICIENT_DATA, MATHEMATICAL = "invalid_input", "insufficient_data", "mathematical"
 EMPTY = np.empty(0)
 
+# When several failure conditions hold for one chain, the reason reported is the FIRST in this order (the order the checks run in).
+# duplicate_contract is raised by the pipeline before the estimator is called. Each reason stays distinct; none is merged.
+FAILURE_PRECEDENCE = (
+    "duplicate_contract", "invalid_forward", "nonpositive_maturity", "invalid_rate", "duplicate_or_invalid_strikes", "array_length_mismatch",
+    "no_strike_at_or_below_forward", "no_premium_at_k0", "invalid_k0_policy", "no_two_leg_premium_at_k0", "missing_put_wing", "missing_call_wing",
+    "insufficient_strike_count", "nonfinite_variance", "nonpositive_variance",
+)
+
 
 @dataclass(frozen=True)
 class StripResult:
