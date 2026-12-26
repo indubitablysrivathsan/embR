@@ -180,3 +180,9 @@ Reading notes:
 - At thresholds of 1 or more, a zero-volume wing is excluded, so `stale_contribution` can only come from K0 legs. `unchanged_contribution` (unchanged close at any volume) is a broader proxy and does not prove a price is stale.
 - Gap excess is a share of the strip sum. `gap_excess_share_of_variance` rescales it by term1 / variance.
 - Continuity after filtering is a conditional sample: read it with the number of pairs retained. A smoother series is not evidence that a filter is right.
+
+## 12. Stress-period retention and source of gap excess (read-only)
+
+    python scripts/review_pilot_stress.py <latest_run_id>
+
+`VPS_retention_by_regime` reports successes relative to all eligible chains (T > 0) and filter passes relative to both, by trailing futures-volatility regime (top 10% = stress, next 20% = elevated; ranked in-sample) and for 2020-02-15 to 2020-06-30. `VPS_gap_source` splits gap excess into a **listing** part (the listed grid is wider than the normal interval) and an **exclusion** part (listed strikes not used). "Listed" means present in the EOD data. The `max_excluded_gap_share` levels are sensitivity parameters.
