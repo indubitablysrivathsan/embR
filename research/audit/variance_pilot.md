@@ -186,3 +186,9 @@ Reading notes:
     python scripts/review_pilot_stress.py <latest_run_id>
 
 `VPS_retention_by_regime` reports successes relative to all eligible chains (T > 0) and filter passes relative to both, by trailing futures-volatility regime (top 10% = stress, next 20% = elevated; ranked in-sample) and for 2020-02-15 to 2020-06-30. `VPS_gap_source` splits gap excess into a **listing** part (the listed grid is wider than the normal interval) and an **exclusion** part (listed strikes not used). "Listed" means present in the EOD data. The `max_excluded_gap_share` levels are sensitivity parameters.
+
+## 13. Economic validation (read-only)
+
+    python scripts/review_pilot_validation.py <latest_run_id>
+
+`VPV_matched_1_vs_10`: thresholds 1 and 10 on identical chains. `VPV_gap_experiment`: interior strikes deleted from well-populated threshold-1 chains using sparser chains' patterns (wing ends kept); measures omitted strikes, not bad quotes. `VPV_vix_summary`, `VPV_vix_daily`: NIFTY only, the expiry closest to 30 calendar days (23 to 37), no interpolation; not a replication. Tolerances for "acceptable" should be written down before these outputs are read.
