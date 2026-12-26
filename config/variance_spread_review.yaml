@@ -1,0 +1,28 @@
+# Statistical validation of the ex-post variance spread. Changes no estimate, eligibility rule or realised variance.
+frozen_pilot_run_id: "20261226T111249Z-9518"
+expected_successful:                 # status OK counts; any difference is a hard failure (total 9198)
+  BANKNIFTY/current: 2545
+  BANKNIFTY/next: 1818
+  NIFTY/current: 2550
+  NIFTY/next: 2285
+min_group_size: 20                   # below this no quantiles, skewness or kurtosis
+extreme_n: 25
+rates: [0.05, 0.06, 0.07]
+rate_base: 0.06
+volume_scenarios: [1, 10, 100]
+bootstrap:
+  seed: 42
+  replications: 10000
+  confidence_level: 0.95
+  method: moving_block
+  calendar_block_lengths: [1, 3, 6]  # calendar months of trade_date
+  expiry_block_lengths: [3, 6, 12]   # consecutive expiry cycles
+  min_effective_blocks: 10           # blocks with data / block length must reach this
+hac:
+  min_n: 100
+nonoverlap:
+  start_offsets: [0, 5, 10]          # start the greedy selection at the k-th observation (path sensitivity)
+  block_lengths: [1, 3]              # in selected observations; 1 is an ordinary bootstrap of the non-overlapping rows
+rolling:
+  window_months: 24
+  step_months: 6
