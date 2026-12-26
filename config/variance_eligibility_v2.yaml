@@ -1,0 +1,10 @@
+# Review SCENARIOS only (read-only). Nothing here is a production default or a frozen threshold; factors are varied one at a time.
+wing_thresholds: [1, 10]                 # candidates
+stress_thresholds: [100]                 # reference policy only
+k0_policies: [k0_two_leg, k0_both_traded, k0_at_least_one_traded, k0_both_vol10]
+moneyness_caps: [0.10, 0.20, 0.30]       # OTM strikes with |K/F-1| <= cap; K0 always kept
+min_per_side: [2, 3, 5]
+extreme_cases_per_group: 5
+named_cases:                             # [ticker, trade_date, expiry]
+  - [BANKNIFTY, "2020-04-15", "2020-05-28"]
+  - [NIFTY, "2016-06-28", "2016-06-30"]

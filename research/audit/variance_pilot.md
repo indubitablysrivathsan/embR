@@ -192,3 +192,16 @@ Reading notes:
     python scripts/review_pilot_validation.py <latest_run_id>
 
 `VPV_matched_1_vs_10`: thresholds 1 and 10 on identical chains. `VPV_gap_experiment`: interior strikes deleted from well-populated threshold-1 chains using sparser chains' patterns (wing ends kept); measures omitted strikes, not bad quotes. `VPV_vix_summary`, `VPV_vix_daily`: NIFTY only, the expiry closest to 30 calendar days (23 to 37), no interpolation; not a replication. Tolerances for "acceptable" should be written down before these outputs are read.
+
+## 14. Eligibility and tail-policy experiment v2 (read-only; nothing adopted)
+
+    python scripts/review_pilot_eligibility_v2.py <latest_run_id>
+
+Scenarios: `config/variance_eligibility_v2.yaml`. One factor at a time on the `k0_two_leg` strip at wing thresholds 1 and 10 (100: reference only). Output: `research/audit/variance_pilot_<run_id>_eligibility_v2/VPE2_*`, plus `VPE2_chain_flags` (every chain and policy with its reason) and `VPE2_fingerprint`.
+
+- K0 rules and minimum counts decide eligibility only. Values on common chains are identical by construction, so compare what is **excluded**.
+- Moneyness caps re-estimate the same formula on fewer strikes; K0 is always kept.
+- `parity_gap_pct` = |C - P - e^{-rT}(F - K0)| / F is a diagnostic, not a policy. In the 2020-04-15 BANKNIFTY case the put value used in the test is derived from the reported K0 mean.
+- `k0_at_least_one_traded` does not remove that case if the put traded.
+- `n_high_vol`: top decile of the threshold-1 reference iv within ticker and role. It is defined from the estimator itself, so read it beside the futures-volatility regimes.
+- Denominator `n_source`: chains with T > 0.
