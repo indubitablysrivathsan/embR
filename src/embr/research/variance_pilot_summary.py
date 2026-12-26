@@ -78,13 +78,52 @@ def write_pilot_draft(out_dir: Path, run_id: str, cfg: dict) -> Path:
     wr = _read(out_dir, "VP_warning_summary") or []
     L += ["## 9. Quality warnings on successful chains (base rate; shares of ok chains)", "", _t(["ticker", "role", "min volume", "warning", "chains", "share"],
          [[r["ticker"], r["maturity_role"], r["volume_threshold"], r["warning"], r["n_chains"], _p(r["share"])] for r in wr if r["status"] == "ok"]), ""]
-    L += ["## 10. Questions for the reviewer (conclusions are not drawn here)", "",
+    ov = _read(out_dir, "VPX_policy_overview")
+    if ov:
+        L += ["## 10. K0 / wing liquidity policy comparison (policy b versus policy a, base rate; paired differences on the common sample only)", "",
+              "Comparability: eligible = all chains in the group; ok a / ok b = successes under each policy; common = successes under both; gained / lost = ok only under b / only under a. "
+              "A paired difference says nothing about chains that fail under one policy.", "",
+              _t(["a", "b", "ticker", "role", "min volume", "eligible", "ok a", "ok b", "common", "gained", "lost", "median iv diff (vol pts)", "median abs diff", "p95 abs diff", "median var ratio"],
+                 [[r["policy_a"], r["policy_b"], r["ticker"], r["maturity_role"], r["volume_threshold"], r["n_eligible"], r["n_ok_a"], r["n_ok_b"], r["n_common"] + _lo(r), r["n_gained"], r["n_lost"],
+                   _n(r["median_iv_diff_vol_pts"]), _n(r["median_abs_iv_diff_vol_pts"]), _n(r["p95_abs_iv_diff_vol_pts"]), _n(r["median_variance_ratio_b_over_a"], 3)] for r in ov]), ""]
+    tt = _read(out_dir, "VPX_policy_transitions")
+    if tt:
+        agg = {}
+        for r in tt:
+            k = (r["policy"], r["baseline_status"], r["baseline_reason"] or "-", r["policy_status"], r["policy_reason"] or "-")
+            agg[k] = agg.get(k, 0) + int(r["n_chains"])
+        L += ["### Outcome transitions, baseline to each policy (all tickers, roles and thresholds)", "", _t(["policy", "baseline", "baseline reason", "policy", "policy reason", "chains"],
+             [list(k) + [v] for k, v in sorted(agg.items(), key=lambda kv: (kv[0][0], -kv[1]))]), ""]
+    sl = _read(out_dir, "VPX_single_leg_k0")
+    if sl:
+        L += ["### Single-leg K0 (k0_any_leg, tested separately)", "", _t(["ticker", "role", "min volume", "single-leg ok", "baseline also ok", "gained vs baseline", "median iv diff", "p95 abs diff"],
+             [[r["ticker"], r["maturity_role"], r["volume_threshold"], r["n_single_leg_ok"], r["n_baseline_ok_too"] + _lo(r), r["n_gained_vs_baseline"], _n(r["median_iv_diff_vol_pts"]), _n(r["p95_abs_iv_diff_vol_pts"])] for r in sl]), ""]
+    zv = _read(out_dir, "VPX_zero_volume_effect")
+    if zv:
+        L += ["## 11. Zero-volume strikes at threshold 0 and the effect of removing them (threshold 1 minus 0, baseline, common sample)", "", _t(["ticker", "role", "DTE", "ok at 0", "common", "lost at 1", "zero-volume strikes median / p95", "strip share from zero-volume strikes median / p95", "median iv diff", "median var ratio"],
+             [[r["ticker"], r["maturity_role"], r["dte_group"], r["n_ok_at_0"], r["n_common"] + _lo(r), r["n_lost_at_1"], f"{_n(r['zero_volume_strikes_median'], 0)} / {_n(r['zero_volume_strikes_p95'], 0)}",
+               f"{_p(r['strip_share_zero_volume_median'])} / {_p(r['strip_share_zero_volume_p95'])}", _n(r["median_iv_diff_1_minus_0_vol_pts"]), _n(r["median_variance_ratio_1_over_0"], 3)] for r in zv]), ""]
+    gs = _read(out_dir, "VPX_gap_summary")
+    if gs:
+        L += ["## 12. Strike gaps of successful strips (baseline policy): units, percent of forward and multiples of the normal listed interval", "", _t(["ticker", "role", "DTE", "min volume", "ok", "normal interval", "max gap median / p95 (units)", "max gap % of F median / p95", "multiple median / p95 / max", "share with a gap above normal", "strip share from gap-widened intervals median / p95"],
+             [[r["ticker"], r["maturity_role"], r["dte_group"], r["volume_threshold"], r["n_ok"] + _lo(r), _n(r["normal_interval_median"], 1), f"{_n(r['max_gap_median'], 0)} / {_n(r['max_gap_p95'], 0)}",
+               f"{_p(r['max_gap_pct_median'], 2)} / {_p(r['max_gap_pct_p95'], 2)}", f"{_n(r['max_gap_multiple_median'])} / {_n(r['max_gap_multiple_p95'])} / {_n(r['max_gap_multiple_max'])}",
+               _p(r["share_with_gap_above_normal"], 0), f"{_p(r['gap_excess_strip_share_median'])} / {_p(r['gap_excess_strip_share_p95'])}"] for r in gs if r["k0_policy"] == "baseline"]), ""]
+    ge = _read(out_dir, "VPX_gap_effect")
+    if ge:
+        L += ["### Do large gaps change the estimate? Paired differences between thresholds, bucketed by the stricter strip's gap multiple (buckets are reporting categories)", "", _t(["ticker", "role", "DTE", "a", "b", "gap bucket (b)", "common", "median iv diff", "p95 abs diff", "median var ratio", "median gap-excess strip share"],
+             [[r["ticker"], r["maturity_role"], r["dte_group"], r["thr_a"], r["thr_b"], r["gap_bucket_b"], r["n_common"] + _lo(r), _n(r["median_iv_diff_vol_pts"]), _n(r["p95_abs_iv_diff_vol_pts"]),
+               _n(r["median_variance_ratio_b_over_a"], 3), _p(r["median_gap_excess_strip_share_b"])] for r in ge if r["thr_a"] in ("1.0", "10.0") and r["thr_b"] in ("10.0", "100.0")]), ""]
+    vs = _read(out_dir, "VP_verification_summary")
+    if vs:
+        L += ["## 13. Independent numerical verification", "", _t(["check", "checked", "violations", "passed"], [[r["check_name"], r["n_checked"], r["n_violations"], r["passed"]] for r in vs]), ""]
+    L += ["## 14. Questions for the reviewer (conclusions are not drawn here)", "",
           "- Which tickers, maturity roles and DTE groups produce successful estimates at each threshold, and how fast does validity decay as the filter tightens?",
           "- Do estimates move materially between thresholds, and is the movement concentrated in wing-dependent chains (section 6)?",
           "- Are day-to-day changes (section 7) interpretable as volatility news, or do they look like strip artefacts (gaps, stale wings, forward mismatches)?",
           "- Is the futures forward adequate, or do chains with a large parity difference behave differently?",
           "- Which failure reasons are structural data limits, and which warrant a methodological change (not made here)?", "",
-          "## 11. Standing limitations", "",
+          "## 15. Standing limitations", "",
           "- Premium is the option close, not a bid/ask mid; far-OTM closes may be stale even when priced.",
           "- Strike neighbours are the included strikes: gaps enlarge dK and are not interpolated; truncation is not corrected.",
           "- T uses calendar days / 365 with observation and settlement both at 15:30; trading-session DTE is a diagnostic. Expiry-day observations fail (T = 0).",

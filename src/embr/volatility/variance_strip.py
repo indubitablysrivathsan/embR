@@ -6,6 +6,8 @@ Conventions (see config/variance_pilot.yaml and research/audit/variance_pilot.md
   * ``strikes`` are the LISTED strikes of one chain (sorted, unique); ``put_q`` / ``call_q`` hold the usable premium for each strike or NaN.
     A premium that is NaN, non-finite or <= 0 is treated as unusable (never repaired, never interpolated).
   * K0 = highest listed strike <= F (independent of which premiums are usable, so liquidity scenarios share K0).
+    ``k0_policy='any'`` uses the usable K0 leg(s) (mean of two, a single leg is flagged); ``'two_leg'`` requires both K0 legs.
+    Which K0 legs are usable is decided by the caller (e.g. K0 legs may be exempted from a wing volume filter).
   * Q(K) = put for K < K0, call for K > K0, mean(put, call) at K0 (a single usable leg is used and flagged).
   * dK_i uses the neighbouring INCLUDED strikes: (K_{i+1} - K_{i-1}) / 2 inside, K_2 - K_1 and K_n - K_{n-1} at the ends.
   * T is supplied by the caller in years; T <= 0 (including expiry-day observations) fails as ``nonpositive_maturity``.
@@ -73,7 +75,7 @@ def listed_strikes_are_valid(strikes: np.ndarray) -> bool:
 
 
 def estimate_strip(strikes, put_q, call_q, forward: float, rate: float, maturity_years: float, *, min_strikes_total: int = 3,
-                   put_stale=None, call_stale=None) -> StripResult:
+                   put_stale=None, call_stale=None, k0_policy: str = "any") -> StripResult:
     strikes = np.asarray(strikes, dtype=float)
     F, r, T = float(forward), float(rate), float(maturity_years)
     if not (math.isfinite(F) and F > 0):
@@ -98,6 +100,10 @@ def estimate_strip(strikes, put_q, call_q, forward: float, rate: float, maturity
     have_p, have_c = np.isfinite(pq[i0]), np.isfinite(cq[i0])
     if not (have_p or have_c):
         return _fail(INSUFFICIENT_DATA, "no_premium_at_k0", F, r, T, k0=k0)
+    if k0_policy not in ("any", "two_leg"):
+        return _fail(INVALID_INPUT, "invalid_k0_policy", F, r, T, k0=k0)
+    if k0_policy == "two_leg" and not (have_p and have_c):          # both K0 legs must carry a usable premium
+        return _fail(INSUFFICIENT_DATA, "no_two_leg_premium_at_k0", F, r, T, k0=k0, k0_single_leg=True)
     q0 = 0.5 * (pq[i0] + cq[i0]) if (have_p and have_c) else (pq[i0] if have_p else cq[i0])
     single_leg = not (have_p and have_c)
 

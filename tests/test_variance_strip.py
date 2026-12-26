@@ -155,3 +155,14 @@ def test_deterministic_and_does_not_mutate_inputs():
     b = estimate_strip(s, p, c, 100.0, 0.06, 0.25)
     assert a.variance == b.variance and np.array_equal(a.contribution, b.contribution)
     assert all(np.array_equal(x, y, equal_nan=True) for x, y in zip(before, (s, p, c)))
+
+
+def test_k0_policy_two_leg_requires_both_legs_and_any_keeps_single_leg():
+    s = [90, 100, 110]
+    both = strip(s, [1.0, 4.0, NAN], [NAN, 6.0, 2.0], k0_policy="two_leg")
+    assert both.ok and both.premium[1] == 5.0 and not both.k0_single_leg
+    assert both.variance == strip(s, [1.0, 4.0, NAN], [NAN, 6.0, 2.0]).variance          # identical to the default when both legs exist
+    one = strip(s, [1.0, 4.0, NAN], [NAN, NAN, 2.0], k0_policy="two_leg")
+    assert (one.status, one.failure_class, one.failure_reason, one.k0_single_leg) == ("failed", "insufficient_data", "no_two_leg_premium_at_k0", True)
+    assert strip(s, [1.0, 4.0, NAN], [NAN, NAN, 2.0], k0_policy="any").ok                 # single-leg K0 is a separate, flagged policy
+    assert strip(s, [1.0, 4.0, NAN], [NAN, 6.0, 2.0], k0_policy="bogus").failure_reason == "invalid_k0_policy"

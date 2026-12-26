@@ -59,7 +59,7 @@ Output folder `research/audit/variance_pilot_<run_id>/`; table `res.vp_chain_res
 
 Every group is flagged `low_sample` below `vp_min_chains_group` (cycle cells: `vp_min_chains_cycle`).
 
-## 5. Tests (115 in the suite)
+## 5. Tests (see also section 8)
 
 `test_variance_strip.py` (14): K0 rule, OTM selection (ITM quotes ignored), ATM mean and single leg, interior/endpoint weights with uneven gaps, an exact hand calculation with fractions,
 forward correction and rate scaling, dense Black-76 strip recovering sigma^2 (within 0.2-0.3%), missing wings, minimum strikes, duplicates/unsorted, invalid premiums, T <= 0, invalid forward/rate,
@@ -79,3 +79,59 @@ duplicate contracts, source tables unchanged, byte-identical re-runs, scope guar
 8. Scheduled sessions and the Muhurat assumption (feasibility audit) still apply to `dte_sessions`, not to T.
 9. The pilot rebuilds `res.va_*` unless told to reuse them; results are only as valid as those audit tables (all-history universe).
 10. Not done by design: constant-maturity interpolation, realised variance, variance risk premium, a preferred liquidity cutoff, India VIX comparison.
+
+## 7. Estimator-policy sensitivity experiments (K0 vs wing liquidity, gaps, comparability, verification)
+
+**Status: experiments only. No policy is selected or frozen. Real-database results must be reviewed first.** The baseline policy, the futures forward, ACT/365 calendar T, the 6% rate with 5%/7% sensitivity and all existing outputs are unchanged.
+
+### 7.1 Policies
+
+| Policy | K0 | K0 premium | Wings |
+|---|---|---|---|
+| `baseline` (existing) | highest listed strike <= futures forward | legs must pass the volume threshold; one qualifying leg allowed and flagged | threshold |
+| `k0_two_leg` | same | **both** legs need a valid positive close; no volume filter at K0 (`no_two_leg_premium_at_k0` otherwise) | threshold |
+| `k0_any_leg` | same | any positive-close leg(s), no volume filter; a single leg is flagged `k0_single_leg` | threshold |
+
+Single-leg K0 is therefore tested separately (`k0_any_leg` vs `k0_two_leg`, and `VPX_single_leg_k0`), never silently mixed in. At threshold 0 the K0 legs are already unfiltered, so `k0_any_leg` equals `baseline` there (a hard validation check). The extra policies run at the base rate;
+they live in `res.vp_policy_results`, and `res.vp_policy_all` (view) unions them with the baseline base-rate rows. Warning `k0_leg_below_volume_threshold` marks chains whose K0 premium uses a leg below the wing threshold.
+
+### 7.2 Outputs added (`research/audit/variance_pilot_<run_id>/`)
+
+| File | Content |
+|---|---|
+| `VPX_policy_overview`, `VPX_policy_paired` | Policy a vs b: eligible, ok under each, **common sample**, **gained**, **lost**, paired iv (vol pts) and variance-ratio differences on the common sample (pooled and by DTE group). |
+| `VPX_policy_status`, `VPX_policy_failures`, `VPX_policy_warnings`, `VPX_policy_transitions` | Success, failure reasons, warnings per policy; baseline outcome -> policy outcome matrix. |
+| `VPX_single_leg_k0` | Chains that succeed only with one K0 leg, and their paired difference vs baseline. |
+| `VPX_threshold_paired` | Threshold a -> b per policy with full comparability. (`VP_liquidity_sensitivity`, `VP_rate_sensitivity`, `VP_forward_diagnostic` also now carry eligible / ok-under-each / common / gained / lost.) |
+| `VPX_zero_volume_effect` | Zero-volume strikes in the strip and the share of the strip sum they carry at threshold 0; paired effect of removing them (threshold 1 minus 0). |
+| `VPX_gap_summary`, `VPX_gap_effect`, `VPX_gap_examples`, `VP_gap_examples_strikes.csv` | Largest gap in strike units, % of forward and multiples of the **normal listed strike interval** (modal gap between listed strikes within +/-10% of F); share of the strip sum carried by interval width beyond the normal grid; paired threshold differences bucketed by gap multiple (reporting buckets, **not cut-offs**); chain examples with strike rows. |
+| `VP_verification.csv`, `VP_verification_summary.csv` | Independent reconstruction (below). |
+| `VP_run_fingerprint.csv` | Row counts, successes, rounded variance sums and an md5 of the ordered results per table, policy, rate and threshold (determinism). |
+
+Gap quantification is **diagnostic only**: no gap cut-off and no interpolation exist. `gap_excess_share_of_strip` = (S - S_capped)/S where S_capped re-weights each interval at min(dK, normal interval): it measures how much of the strip sum rests on gap-widened intervals; it is not a corrected estimate.
+
+### 7.3 Independent numerical verification (hard check on every run)
+
+`variance_pilot_verify.py` is a second implementation (plain Python; it does not import the estimator) that rebuilds the strip from the **raw rows in `res.va_obs`** for a deterministic stride sample of chains
+(`vp_verify_sample`, plus the detail and gap-example chains; includes failures), every threshold and policy at the base rate, and compares K0, ATM premium, OTM side counts, strip sum, forward correction, annualised variance, implied volatility, status/failure reason; for the detail chains also every strike row (included strikes and
+sides, premium, endpoint and interior dK, contribution). Any mismatch fails the run.
+
+### 7.4 Determinism between runs
+
+    python scripts/compare_pilot_runs.py <run_id_a> <run_id_b> --out comparison.csv
+
+Compares every common file (floats with relative tolerance 1e-12, run ids ignored) and reports identical / numerically_equal / different / present in one run only. For runs made after this change, `VP_run_fingerprint.csv` also compares the chain-level results themselves (md5 of the ordered rows).
+
+### 7.5 How the real results should be read (hypotheses to test, not conclusions)
+
+1. Zero-volume far-OTM closes inflate variance (volume 0 -> 1 lowers BANKNIFTY next-maturity iv by ~7.5 points): check `VPX_zero_volume_effect` (strip share carried by zero-volume strikes) and whether the effect concentrates where the minimum tick premium sits on many far strikes.
+2. Failures at stricter thresholds come from K0, not the wings: compare `no_premium_at_k0` counts (baseline) with `VPX_policy_transitions` and the wing failures that remain under `k0_two_leg`.
+3. If `k0_two_leg` gains chains without shifting the common sample, K0 liquidity is not driving the estimate; if it shifts the common sample, K0 matters and the gained chains deserve scrutiny (`k0_leg_below_volume_threshold`).
+4. Large gaps remain: `VPX_gap_effect` shows whether estimates differ between thresholds more in gappy strips. Conditional stability on a stricter filter is not evidence that the filter is better when the sample changes: always read common sample, gained and lost together.
+
+A K0 / wing liquidity recommendation will be written only after these outputs from the real run have been reviewed, and any adopted policy would receive a new version and config, not an edit of this pilot.
+
+## 8. Tests (125 in the suite, plus the policy tests)
+
+Added: policy unit tests (two-leg requirement, single leg, invalid policy); `test_variance_policies.py` (hand-computed K0 cases A-E: thin put, both legs thin, invalid put, a gap, zero-volume wings; paired gained/lost/common counts; comparability invariants on every comparison block; gap units, multiples and the strip-sum decomposition; the modal-not-minimum normal interval; verification catching tampering; the verifier not importing the estimator; run comparison ignoring run ids and detecting drift; policy invariants in the hard validation).
+Mutating the two-leg rule, the K0 exemption, the K0 override, and the normal-interval rule each fails tests.

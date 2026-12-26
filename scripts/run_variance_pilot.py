@@ -38,7 +38,7 @@ def main() -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(f"Variance pilot {run_id}: {result['chains']:,} chains, {result['result_rows']:,} chain x scenario results, {result['detail_rows']:,} detail rows, "
-          f"{result['blocks']} CSV blocks, validation {result['validation']}\nOutput: {result['out_dir']}\nDraft: {result['findings_draft']}")
+          f"{result['blocks']} CSV blocks, {result['verified_chain_scenarios']:,} independent reconstructions, validation {result['validation']}\nOutput: {result['out_dir']}\nDraft: {result['findings_draft']}")
     return 0
 
 

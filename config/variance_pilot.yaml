@@ -34,3 +34,15 @@ vp_min_chains_group: 30                       # pooled groups below this are fla
 vp_stability_threshold: 100                   # volume threshold used for the day-to-day stability block
 vp_context_iv_table: res.iv_v0_1_0_proposed   # frozen IV baseline view (read only); the context block is skipped if it does not exist
 vp_min_chains_cycle: 5                        # one cycle x role x threshold cell below this is flagged low_sample
+
+# ---- K0 / wing liquidity policy experiments (sensitivity only; nothing here is frozen) ----
+# baseline (existing, unchanged): K0 legs must pass the volume threshold like every other strike; one qualifying leg is allowed and flagged.
+# k0_two_leg: K0 = highest listed strike <= F regardless of liquidity; BOTH K0 legs need a valid positive close; the volume threshold applies to the OTM wings only.
+# k0_any_leg: as k0_two_leg but a single positive-close K0 leg is accepted and flagged (tested separately, never mixed into k0_two_leg).
+# The extra policies run at the base rate only (rate sensitivity is reported for the baseline policy).
+vp_k0_policies: [k0_two_leg, k0_any_leg]
+vp_normal_interval_band: 0.10                 # normal listed strike interval = modal adjacent gap between LISTED strikes within +/- this fraction of F
+vp_gap_example_threshold: 10                  # threshold at which representative large-gap chains are exported (baseline policy, base rate)
+vp_gap_examples_per_group: 2
+vp_verify_sample: 200                         # chains independently reconstructed from raw rows by a second implementation (stride sample, plus the detail chains)
+vp_verify_rel_tol: 0.000000001

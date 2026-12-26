@@ -30,6 +30,26 @@ chk AS (
            count(*) FILTER (WHERE b.status = 'ok' AND a.failure_class IN ('insufficient_data')), ''
     FROM res.vp_chain_results a JOIN res.vp_chain_results b ON a.ticker = b.ticker AND a.trade_date = b.trade_date AND a.normalised_expiry = b.normalised_expiry
          AND a.rate = b.rate AND a.volume_threshold < b.volume_threshold
+    UNION ALL SELECT 'policy_results_complete', (SELECT count(*) FROM res.va_chain) * (SELECT count(DISTINCT volume_threshold) FROM r) * (SELECT count(DISTINCT k0_policy) FROM res.vp_policy_results),
+           abs((SELECT count(*) FROM res.va_chain) * (SELECT count(DISTINCT volume_threshold) FROM r) * (SELECT count(DISTINCT k0_policy) FROM res.vp_policy_results) - (SELECT count(*) FROM res.vp_policy_results)),
+           'every chain x threshold x extra policy at the base rate'
+    UNION ALL SELECT 'policy_unique_keys', count(*), count(*) - count(DISTINCT (ticker, trade_date, normalised_expiry, volume_threshold, k0_policy)), '' FROM res.vp_policy_results
+    UNION ALL SELECT 'k0_any_leg_equals_baseline_at_threshold_zero', count(*),
+           count(*) FILTER (WHERE b.status <> p.status OR coalesce(b.variance, -1) <> coalesce(p.variance, -1)), 'at threshold 0 K0 legs are already unfiltered'
+    FROM res.vp_policy_results p JOIN res.vp_chain_results b ON b.ticker = p.ticker AND b.trade_date = p.trade_date AND b.normalised_expiry = p.normalised_expiry
+         AND b.volume_threshold = p.volume_threshold AND b.rate_scenario = 'base' WHERE p.k0_policy = 'k0_any_leg' AND p.volume_threshold = 0
+    UNION ALL SELECT 'policies_identical_when_both_k0_legs_pass_the_baseline_filter', count(*),
+           count(*) FILTER (WHERE p.status <> b.status OR coalesce(p.variance, -1) <> coalesce(b.variance, -1)), 'K0 premium is the same, so the estimate must be identical'
+    FROM res.vp_policy_results p JOIN res.vp_chain_results b ON b.ticker = p.ticker AND b.trade_date = p.trade_date AND b.normalised_expiry = p.normalised_expiry
+         AND b.volume_threshold = p.volume_threshold AND b.rate_scenario = 'base' WHERE b.status = 'ok' AND NOT b.k0_single_leg
+    UNION ALL SELECT 'any_leg_structurally_covers_baseline', count(*) FILTER (WHERE b.status = 'ok'),
+           count(*) FILTER (WHERE b.status = 'ok' AND p.failure_class = 'insufficient_data'), 'a usable K0 under the filter is also usable without it'
+    FROM res.vp_policy_results p JOIN res.vp_chain_results b ON b.ticker = p.ticker AND b.trade_date = p.trade_date AND b.normalised_expiry = p.normalised_expiry
+         AND b.volume_threshold = p.volume_threshold AND b.rate_scenario = 'base' WHERE p.k0_policy = 'k0_any_leg'
+    UNION ALL SELECT 'two_leg_success_equals_any_leg', count(*) FILTER (WHERE t.status = 'ok'),
+           count(*) FILTER (WHERE t.status = 'ok' AND (y.status <> 'ok' OR y.variance <> t.variance)), 'two usable K0 legs: both policies use the same premium'
+    FROM res.vp_policy_results t JOIN res.vp_policy_results y ON y.ticker = t.ticker AND y.trade_date = t.trade_date AND y.normalised_expiry = t.normalised_expiry
+         AND y.volume_threshold = t.volume_threshold AND y.k0_policy = 'k0_any_leg' WHERE t.k0_policy = 'k0_two_leg'
 )
 SELECT check_name, n_checked, n_violations, n_violations = 0 AS passed, detail FROM chk ORDER BY check_name;
 
@@ -80,15 +100,16 @@ SELECT ticker, maturity_role, dte_group, volume_threshold, count(*) AS n_ok, cou
 FROM res.vp_chain_results WHERE rate_scenario = 'base' AND status = 'ok' GROUP BY ALL ORDER BY ticker, maturity_role, dte_group, volume_threshold;
 
 -- name: VP_liquidity_sensitivity
--- description: how the estimate moves between volume thresholds (b stricter than a), chains successful at BOTH; attrition counts chains ok at a that fail at b. Differences are iv_b - iv_a in vol points. No threshold is preferred.
+-- description: how the estimate moves between volume thresholds (b stricter than a). Comparability: n_eligible = all chains in the group, n_ok_a / n_ok_b = successes under each threshold, n_ok_both = the common sample on which the paired differences iv_b - iv_a (vol points) are computed, n_ok_a_failed_b = chains lost, n_gained_at_b = chains gained. No threshold is preferred.
 WITH a AS (SELECT * FROM res.vp_chain_results WHERE rate_scenario = 'base'),
 j AS (
     SELECT x.ticker, x.maturity_role, x.dte_group, x.volume_threshold AS thr_a, y.volume_threshold AS thr_b,
            x.status AS status_a, y.status AS status_b, x.iv AS iv_a, y.iv AS iv_b, x.variance AS var_a, y.variance AS var_b
     FROM a x JOIN a y ON x.ticker = y.ticker AND x.trade_date = y.trade_date AND x.normalised_expiry = y.normalised_expiry AND x.volume_threshold < y.volume_threshold
 )
-SELECT ticker, maturity_role, dte_group, thr_a, thr_b, count(*) FILTER (WHERE status_a = 'ok') AS n_ok_a,
+SELECT ticker, maturity_role, dte_group, thr_a, thr_b, count(*) AS n_eligible, count(*) FILTER (WHERE status_a = 'ok') AS n_ok_a, count(*) FILTER (WHERE status_b = 'ok') AS n_ok_b,
        count(*) FILTER (WHERE status_a = 'ok' AND status_b = 'ok') AS n_ok_both, count(*) FILTER (WHERE status_a = 'ok' AND status_b = 'failed') AS n_ok_a_failed_b,
+       count(*) FILTER (WHERE status_a = 'failed' AND status_b = 'ok') AS n_gained_at_b,
        count(*) FILTER (WHERE status_a = 'ok' AND status_b = 'ok') < $vp_min_chains_group AS low_sample,
        100 * median(iv_b - iv_a) FILTER (WHERE status_a = 'ok' AND status_b = 'ok') AS median_diff_vol_pts,
        100 * quantile_cont(iv_b - iv_a, 0.05) FILTER (WHERE status_a = 'ok' AND status_b = 'ok') AS p05_diff_vol_pts,
@@ -100,22 +121,29 @@ SELECT ticker, maturity_role, dte_group, thr_a, thr_b, count(*) FILTER (WHERE st
 FROM j GROUP BY ALL ORDER BY ticker, maturity_role, dte_group, thr_a, thr_b;
 
 -- name: VP_rate_sensitivity
--- description: |iv(rate scenario) - iv(base)| in vol points, chains successful in both.
-SELECT s.ticker, s.maturity_role, s.volume_threshold, s.rate_scenario, count(*) AS n_ok_both, count(*) < $vp_min_chains_group AS low_sample,
-       100 * median(abs(s.iv - b.iv)) AS median_abs_diff_vol_pts, 100 * quantile_cont(abs(s.iv - b.iv), 0.95) AS p95_abs_diff_vol_pts, 100 * max(abs(s.iv - b.iv)) AS max_abs_diff_vol_pts,
-       100 * median(s.iv - b.iv) AS median_signed_diff_vol_pts
+-- description: rate scenario versus base. Comparability: n_eligible chains, successes under each rate, common sample (n_ok_both) on which |iv - iv_base| (vol points) is computed, chains gained and lost.
+SELECT s.ticker, s.maturity_role, s.volume_threshold, s.rate_scenario, count(*) AS n_eligible, count(*) FILTER (WHERE b.status = 'ok') AS n_ok_base,
+       count(*) FILTER (WHERE s.status = 'ok') AS n_ok_scenario, count(*) FILTER (WHERE b.status = 'ok' AND s.status = 'ok') AS n_ok_both,
+       count(*) FILTER (WHERE b.status <> 'ok' AND s.status = 'ok') AS n_gained, count(*) FILTER (WHERE b.status = 'ok' AND s.status <> 'ok') AS n_lost,
+       count(*) FILTER (WHERE b.status = 'ok' AND s.status = 'ok') < $vp_min_chains_group AS low_sample,
+       100 * median(abs(s.iv - b.iv)) FILTER (WHERE b.status = 'ok' AND s.status = 'ok') AS median_abs_diff_vol_pts,
+       100 * quantile_cont(abs(s.iv - b.iv), 0.95) FILTER (WHERE b.status = 'ok' AND s.status = 'ok') AS p95_abs_diff_vol_pts,
+       100 * max(abs(s.iv - b.iv)) FILTER (WHERE b.status = 'ok' AND s.status = 'ok') AS max_abs_diff_vol_pts,
+       100 * median(s.iv - b.iv) FILTER (WHERE b.status = 'ok' AND s.status = 'ok') AS median_signed_diff_vol_pts
 FROM res.vp_chain_results s JOIN res.vp_chain_results b ON s.ticker = b.ticker AND s.trade_date = b.trade_date AND s.normalised_expiry = b.normalised_expiry
      AND s.volume_threshold = b.volume_threshold AND b.rate_scenario = 'base'
-WHERE s.rate_scenario <> 'base' AND s.status = 'ok' AND b.status = 'ok' GROUP BY ALL ORDER BY ticker, maturity_role, volume_threshold, rate_scenario;
+WHERE s.rate_scenario <> 'base' GROUP BY ALL ORDER BY ticker, maturity_role, volume_threshold, rate_scenario;
 
 -- name: VP_forward_diagnostic
--- description: futures forward (baseline, unchanged) versus the parity-implied forward K* + e^{rT}(C-P), and the variance difference if the parity forward were used (diagnostic only).
-SELECT ticker, maturity_role, volume_threshold, count(*) FILTER (WHERE forward_parity IS NOT NULL) AS n_with_parity_forward,
+-- description: futures forward (baseline, unchanged) versus the parity-implied forward K* + e^{rT}(C-P), and the iv difference if the parity forward were used (diagnostic only). Comparability: n_eligible, successes with each forward, common sample n_ok_with_parity_variance, chains gained/lost by the parity forward.
+SELECT ticker, maturity_role, volume_threshold, count(*) AS n_eligible, count(*) FILTER (WHERE status = 'ok') AS n_ok_futures_forward,
+       count(*) FILTER (WHERE iv_parity_forward IS NOT NULL) AS n_ok_parity_forward, count(*) FILTER (WHERE status <> 'ok' AND iv_parity_forward IS NOT NULL) AS n_gained_by_parity,
+       count(*) FILTER (WHERE status = 'ok' AND iv_parity_forward IS NULL) AS n_lost_by_parity, count(*) FILTER (WHERE forward_parity IS NOT NULL) AS n_with_parity_forward,
        count(*) FILTER (WHERE forward_parity IS NOT NULL) < $vp_min_chains_group AS low_sample,
        median(forward_parity_diff_bps) AS signed_median_diff_bps, median(abs(forward_parity_diff_bps)) AS abs_median_diff_bps,
        quantile_cont(abs(forward_parity_diff_bps), 0.95) AS abs_p95_diff_bps, max(abs(forward_parity_diff_bps)) AS abs_max_diff_bps,
        count(*) FILTER (WHERE warnings LIKE '%forward_differs_from_parity%') AS n_warned,
-       count(*) FILTER (WHERE status = 'ok' AND iv_parity_forward IS NOT NULL) AS n_ok_with_parity_variance,
+       count(*) FILTER (WHERE status = 'ok' AND iv_parity_forward IS NOT NULL) AS n_ok_with_parity_variance,   -- common sample for the iv differences below,
        100 * median(iv_parity_forward - iv) FILTER (WHERE status = 'ok' AND iv_parity_forward IS NOT NULL) AS median_iv_diff_vol_pts,
        100 * quantile_cont(abs(iv_parity_forward - iv), 0.95) FILTER (WHERE status = 'ok' AND iv_parity_forward IS NOT NULL) AS p95_abs_iv_diff_vol_pts
 FROM res.vp_chain_results WHERE rate_scenario = 'base' GROUP BY ALL ORDER BY ticker, maturity_role, volume_threshold;

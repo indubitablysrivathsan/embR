@@ -113,9 +113,10 @@ def test_strike_detail_allows_independent_reconstruction(pilot):
     detail = out["VP_strike_detail"]
     groups = {}
     for r in detail:
-        groups.setdefault((r["ticker"], r["maturity_role"], r["trade_date"], r["normalised_expiry"], r["volume_threshold"]), []).append(r)
+        groups.setdefault((r["ticker"], r["maturity_role"], r["trade_date"], r["normalised_expiry"], r["volume_threshold"], r["k0_policy"]), []).append(r)
     assert {(k[0], k[1]) for k in groups} == {(t, ro) for t in FWD for ro in ("current", "next")}      # one representative chain per ticker and role
     assert {k[4] for k in groups} == {"0.0", "1.0", "10.0", "100.0"}                                    # threshold 1000 fails: nothing to reconstruct
+    assert {k[5] for k in groups} == {"baseline", "k0_two_leg", "k0_any_leg"}
     for rows in groups.values():
         F, k0, T, r = (float(rows[0][c]) for c in ("forward", "k0", "maturity_years", "rate"))
         K = [float(x["strike"]) for x in rows]
@@ -162,7 +163,7 @@ def test_no_mutation_of_sources_and_determinism(pilot, tmp_path):
     vp.run_variance_pilot(con2, s2, "vp-run")
     a, b = s.root / "research/audit/variance_pilot_vp-run", tmp_path / "research/audit/variance_pilot_vp-run"
     files = sorted(p.name for p in a.iterdir())
-    assert files == sorted(p.name for p in b.iterdir()) and "VP_FINDINGS_DRAFT.md" in files
+    assert files == sorted(p.name for p in b.iterdir()) and "VP_FINDINGS_DRAFT.md" in files and "VP_run_fingerprint.csv" in files and "VP_verification.csv" in files
     for name in files:
         assert (a / name).read_bytes() == (b / name).read_bytes(), name
 
