@@ -15,7 +15,7 @@ from ..config import Settings
 from ..stats import dependence as dep
 from .variance_pilot_eligibility import _write
 from .variance_pilot_review import PilotReviewError
-from .variance_spread import load_config, spread_dir
+from .variance_spread import CALENDAR_FILE, load_config, spread_dir
 
 NUM = ["dte_calendar_days", "maturity_years", "implied_variance", "implied_volatility", "realised_variance_annualised", "realised_volatility", "n_observed_returns",
        "variance_spread", "volatility_spread", "max_gap_multiple", "gap_excess_share", "spread_r05", "spread_r07", "spread_vol1", "spread_vol10", "spread_vol100"]
@@ -106,7 +106,8 @@ def paired(rows, a: tuple, b: tuple, key: list[str]):
     return diff, len(set(x) - set(y)), len(set(y) - set(x))
 
 
-def tables_from(rows: list[dict], cfg: dict) -> dict:
+def tables_from(rows: list[dict], cfg: dict, calendar: dict) -> dict:
+    """calendar: {ticker: every upstream monthly expiry}."""
     mg = int(cfg["min_group_size"])
     ok = [r for r in rows if r["status"] == "OK"]
     have = [r for r in rows if r["variance_spread"] is not None]
@@ -155,7 +156,7 @@ def tables_from(rows: list[dict], cfg: dict) -> dict:
         name = "/".join(k)
         cal += boot_rows(cfg, name, "ALL", g, b["calendar_block_lengths"])
         exp += boot_rows(cfg, name, "ALL", g, b["expiry_block_lengths"], expiry_units,
-                         calendar={r["normalised_expiry"] for r in rows if (r["ticker"], r["maturity_role"]) == k})
+                         calendar=calendar[k[0]])
     for dim in ("year", "expiry_year", "regime", "period"):
         for k, g in group(ok, *K, dim):
             cal += boot_rows(cfg, "/".join(k[:2]), f"{dim}={k[2]}", g, b["calendar_block_lengths"][:2])
@@ -271,8 +272,14 @@ def review(settings: Settings, run_id: str) -> dict:
     source = out / "VSR02_observation_sample.csv"
     if not source.is_file():
         raise PilotReviewError(f"{source} not found: run scripts/build_variance_spread_review.py first")
+    if not (out / CALENDAR_FILE).is_file():
+        raise PilotReviewError(f"{out / CALENDAR_FILE} not found: run scripts/build_variance_spread_review.py first")
     rows = read_sample(source)
-    tables = tables_from(rows, cfg)
+    calendar = defaultdict(set)
+    with open(out / CALENDAR_FILE, newline="", encoding="utf-8") as fh:
+        for c in csv.DictReader(fh):
+            calendar[c["ticker"]].add(c["expiry"])
+    tables = tables_from(rows, cfg, calendar)
     tables["VSR19_inference_warnings"] = (["table", "kind", "detail"], warnings_table(tables))
     ok = sum(r["status"] == "OK" for r in rows)
     accounted = sum(r["sample"] in ("primary", "conditional", "experimental") for r in rows)
@@ -286,7 +293,7 @@ def review(settings: Settings, run_id: str) -> dict:
         raise PilotReviewError(f"internal error: rows do not match the header in {ragged}")
     for name, (head, data) in tables.items():
         _write(out / f"{name}.csv", head, data)
-    names = sorted([f"{n}.csv" for n in tables] + ["VSR01_sample_reconciliation.csv", "VSR02_observation_sample.csv"])
+    names = sorted([f"{n}.csv" for n in tables] + ["VSR01_sample_reconciliation.csv", "VSR02_observation_sample.csv", CALENDAR_FILE])
     _write(out / "VSR_fingerprint.csv", ["file", "md5"], [[n, hashlib.md5((out / n).read_bytes()).hexdigest()] for n in names])
     if any(a != b for _, a, b in checks):
         raise PilotReviewError("reconciliation failed, see VSR20_reconciliation.csv")

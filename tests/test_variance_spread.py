@@ -116,7 +116,7 @@ def test_all_rows_preserved_and_outputs_deterministic(built):
     first = read(folder, "VSR_fingerprint")
     vs.build(con, s, "pol-run")
     vr.review(s, "pol-run")
-    assert read(folder, "VSR_fingerprint") == first and len(first) == 20
+    assert read(folder, "VSR_fingerprint") == first and len(first) == 21
     assert read(folder, "VSR13_paired_maturity_comparison") and read(folder, "VSR15_eligibility_selection")
 
 
@@ -151,3 +151,22 @@ def test_rv_output_must_match_its_fingerprint(built):
             vs.build(con, s, "pol-run")
     finally:
         path.write_bytes(original)
+
+
+def test_expiry_blocks_use_upstream_calendar_including_unobserved_cycles(built):
+    con, s, folder, _ = built
+    calendar = read(folder, "VSR00_expiry_calendar")
+    assert [(c["ticker"], c["expiry"]) for c in calendar] == vs.expiry_calendar(con)
+    rows = vr.read_sample(folder / "VSR02_observation_sample.csv")
+    known = {t: {c["expiry"] for c in calendar if c["ticker"] == t} for t in ("NIFTY", "BANKNIFTY")}
+    series = lambda r: f"{r['ticker']}/{r['maturity_role']}"
+    ok = sorted({r["normalised_expiry"] for r in rows if r["status"] == "OK" and series(r) == "NIFTY/current"})
+    assert len(ok) > 1
+    phantom = ok[0][:-2] + f"{int(ok[0][-2:]) + 1:02d}"          # an upstream cycle with no observation of any kind
+    assert ok[0] < phantom < ok[-1] and phantom not in known["NIFTY"]
+
+    def n_units(cal):
+        head, data = vr.tables_from(rows, vr.load_config(s), cal)["VSR10_expiry_block_bootstrap"]
+        return next(int(r[head.index("n_units")]) for r in data if r[0] == "NIFTY/current")
+
+    assert n_units({**known, "NIFTY": known["NIFTY"] | {phantom}}) == n_units(known) + 1

@@ -124,10 +124,23 @@ def build_sample(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str
     return out
 
 
+CALENDAR_FILE = "VSR00_expiry_calendar.csv"
+
+
+def expiry_calendar(con) -> list[tuple[str, str]]:
+    """Every monthly contract expiry from the upstream windows view, whether or not any chain was observed or eligible."""
+    return [(t, str(d)) for t, d in con.execute("SELECT DISTINCT ticker, CAST(current_expiry AS DATE) FROM main.monthly_expiry_windows ORDER BY 1, 2").fetchall()]
+
+
 def build(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str) -> dict:
     rows = build_sample(con, settings, run_id)
     out = spread_dir(settings, run_id)
     out.mkdir(parents=True, exist_ok=True)
+    calendar = expiry_calendar(con)
+    unknown = sorted({(r["ticker"], r["normalised_expiry"]) for r in rows} - set(calendar))
+    if unknown:
+        raise PilotReviewError(f"{len(unknown)} sample expiries are not in monthly_expiry_windows, e.g. {unknown[:3]}")
+    _write(out / CALENDAR_FILE, ["ticker", "expiry"], [list(c) for c in calendar])
     _write(out / "VSR02_observation_sample.csv", COLUMNS, [[r[c] for c in COLUMNS] for r in rows])
     counts = Counter((r["ticker"], r["maturity_role"], r["sample"], r["classification"], r["status"], r["rv_status"]) for r in rows)
     _write(out / "VSR01_sample_reconciliation.csv", ["ticker", "maturity_role", "sample", "classification", "status", "rv_status", "n"], [[*k, n] for k, n in sorted(counts.items())])

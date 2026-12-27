@@ -79,6 +79,7 @@ def read(path) -> list[dict]:
 def compare(folder, cfg) -> list[tuple]:
     """[(table, series, block_length_or_rule, statistic, stored_lo, stored_hi, ref_lo, ref_hi, ok)]"""
     sample = read(folder / "VSR02_observation_sample.csv")
+    calendar = read(folder / "VSR00_expiry_calendar.csv")
     b = cfg["bootstrap"]
     out, cache = [], {}
     for table, kind in (("VSR09_calendar_block_bootstrap", "calendar_units"), ("VSR10_expiry_block_bootstrap", "expiry_units")):
@@ -89,7 +90,7 @@ def compare(folder, cfg) -> list[tuple]:
             if key not in cache:
                 mine = [s for s in sample if f"{s['ticker']}/{s['maturity_role']}" == r["series"]]
                 rows = sorted((s for s in mine if s["status"] == "OK"), key=lambda s: (s["trade_date"], s["normalised_expiry"]))
-                units = build_units(rows, kind, [s["normalised_expiry"] for s in mine])
+                units = build_units(rows, kind, [c["expiry"] for c in calendar if c["ticker"] == r["series"].split("/")[0]])
                 cache[key] = bootstrap(units, f"{r['series']}|ALL|{kind}", key[2], int(b["replications"]), float(b["confidence_level"]), int(b["seed"]))
             lo, hi = cache[key][r["statistic"]]
             a, c = float(r["lower"]), float(r["upper"])

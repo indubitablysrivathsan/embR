@@ -103,10 +103,13 @@ def test_refuses_unclean_or_changed_inputs(final):
     con, s, _, folder = final
     path = folder.parent / "VSR09_calendar_block_bootstrap.csv"
     original = path.read_bytes()
+    fin.finalise(con, s, "pol-run", figures=False)
+    assert (folder / "manifest.json").is_file()
     path.write_bytes(original + b"x\n")
     try:
         with pytest.raises(PilotReviewError, match="VSR_fingerprint"):
             fin.finalise(con, s, "pol-run", figures=False)
+        assert not (folder / "manifest.json").exists() and not (folder / "publication_fingerprint.csv").exists()
     finally:
         path.write_bytes(original)
 

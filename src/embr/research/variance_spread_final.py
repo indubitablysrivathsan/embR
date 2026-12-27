@@ -5,9 +5,11 @@ import csv
 import hashlib
 import json
 import math
+import platform
 import subprocess
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
+from importlib.metadata import version
 
 import duckdb
 import numpy as np
@@ -380,7 +382,14 @@ def code_version(root) -> str:
         return "source-md5:" + source_md5(root)
 
 
+def invalidate(settings: Settings, run_id: str) -> None:
+    """Remove the markers of an earlier finalisation, so a run that fails at any point cannot look finalised."""
+    for name in ("manifest.json", "publication_fingerprint.csv"):
+        (spread_dir(settings, run_id) / "publication" / name).unlink(missing_ok=True)
+
+
 def finalise(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, figures: bool = True) -> dict:
+    invalidate(settings, run_id)
     cfg, review_cfg = load_config(settings), load_review_config(settings)
     folder = spread_dir(settings, run_id)
     verify_inputs(folder)
@@ -439,9 +448,9 @@ def finalise(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, fi
     _write(out / "publication_fingerprint.csv", ["file", "md5"], [[n, md5(out / n)] for n in sorted(names)])
     bad = [c for c in checks if c[2] != c[3]]
     if bad:
-        (out / "manifest.json").unlink(missing_ok=True)          # a failed run must not look finalised
         raise PilotReviewError(f"final reconciliation failed: {bad[:3]}")
     manifest = dict(
+        dependencies={"python": platform.python_version(), **{p: version(p) for p in ("duckdb", "numpy", "scipy", "PyYAML", "matplotlib") if figures or p != "matplotlib"}},
         source_md5=source_md5(settings.root), sample_counts=dict(Counter(f"{r['ticker']}/{r['maturity_role']}" for r in ok)),
         commands=[f"python scripts/{c}.py {run_id}" for c in ("build_variance_spread_review", "review_variance_spread", "run_variance_spread_sql", "finalise_variance_spread")],
         research_run_id=f"{cfg['methodology_version']}:{run_id}", source_run_id=run_id, source_fingerprint=md5(folder / "VSR_fingerprint.csv"),

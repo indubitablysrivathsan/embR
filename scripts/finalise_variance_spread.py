@@ -9,7 +9,7 @@ import sys
 
 from embr.config import ConfigError, load_settings, setup_logging
 from embr.db import connect
-from embr.research.variance_spread_final import finalise
+from embr.research.variance_spread_final import finalise, invalidate
 from embr.research.variance_pilot_review import PilotReviewError
 
 
@@ -19,6 +19,7 @@ def main() -> int:
     args = ap.parse_args()
     settings = load_settings()
     setup_logging(settings.log_level)
+    invalidate(settings, args.run_id)      # before the database is opened
     try:
         result = finalise(connect(settings, read_only=True), settings, args.run_id)
     except (ConfigError, PilotReviewError) as exc:

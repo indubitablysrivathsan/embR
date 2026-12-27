@@ -12,7 +12,8 @@ primary (current maturity, status OK), conditional (NIFTY next), experimental (B
 ## Dependence
 Daily rows share expiries and return windows, so no independent-row t-test is used.
 - Moving block bootstrap on calendar months (1, 3, 6): consecutive months, empty months kept, all rows of a drawn month retained; percentile intervals.
-- Supplementary: blocks of consecutive expiry cycles (3, 6, 12); a cycle with no eligible row stays an empty unit.
+- Supplementary: blocks of consecutive expiry cycles (3, 6, 12); cycles come from `monthly_expiry_windows` (VSR00), so a cycle with no
+  observation or no eligible row stays an empty unit (within the series' first to last eligible expiry).
 - Intervals are withheld when (units with data) / block length < 10. Yearly and regime subsets often fail this at length 3.
 - Equal-expiry mean: each row weighs 1 / (rows of its expiry) in the full sample; repeated draws accumulate.
 - Newey-West (Bartlett) on one row per trade date, lag = longest return horizon in the series, with the automatic rule beside it. Lags count rows, so gaps from ineligible days are ignored.
