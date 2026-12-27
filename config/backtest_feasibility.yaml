@@ -1,0 +1,11 @@
+# Contract-level feasibility audit for a later straddle study. Coverage only: no P&L is computed.
+methodology_version: backtest_feasibility_v1
+tickers: [NIFTY, BANKNIFTY]
+dte_targets: {current: [21, 14, 7], next: [49, 42, 35]}
+entry_window_days: 3
+sample_paths: 3               # first, middle, last passing cycle per series, and as many rejected ones
+reference_data:               # path or citation once obtained; null = not available, which blocks P&L
+  historical_fee_schedule: null
+  slippage_model: null
+  historical_margin: null
+  settlement_and_specification_history: null
