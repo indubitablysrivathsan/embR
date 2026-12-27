@@ -109,3 +109,12 @@ def test_refuses_unclean_or_changed_inputs(final):
             fin.finalise(con, s, "pol-run", figures=False)
     finally:
         path.write_bytes(original)
+
+
+def test_stored_intervals_match_independent_reference(final):
+    con, s, _, folder = final
+    spec = importlib.util.spec_from_file_location("ref", Path(__file__).resolve().parents[1] / "scripts" / "check_bootstrap_reference.py")
+    ref = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ref)
+    results = ref.compare(folder.parent, vs.load_config(s))          # vs.load_config is patched to the small test settings by the fixture
+    assert results and {r[0][:5] for r in results} >= {"VSR09", "VSR10"} and all(r[-1] for r in results), [r for r in results if not r[-1]][:3]

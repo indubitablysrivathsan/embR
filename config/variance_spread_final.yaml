@@ -1,5 +1,5 @@
 # Finalisation choices, fixed before reading the finalisation outputs. Kept apart from variance_spread_review.yaml so earlier fingerprints keep their meaning.
-methodology_version: variance_spread_final_v1
+methodology_version: variance_spread_final_v2   # v2: audit fixes (past-only regime cut-offs, expiry units)
 primary:
   estimand: observation_weighted_mean_annualised_variance_spread
   method: calendar_month_moving_block_bootstrap

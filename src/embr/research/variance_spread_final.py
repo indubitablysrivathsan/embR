@@ -172,7 +172,7 @@ def classify_regimes(ok: list[dict], ex_ante: dict, cfg: dict) -> list[dict]:
 
 
 DEFINITIONS = [
-    ["ex_ante_trailing_vol_expanding", "ex_ante", "20-session trailing volatility of same-contract futures returns ending on the trade date, ranked against values up to that date only", "futures closes (res.va_obs)", "no"],
+    ["ex_ante_trailing_vol_expanding", "ex_ante", "20-session trailing volatility of same-contract futures returns ending on the trade date, ranked against cut-offs from earlier dates only", "futures closes (res.va_obs)", "no"],
     ["full_sample_threshold_trailing_vol", "ex_post", "same trailing volatility, but 70th/90th percentile cut-offs use the whole sample (label used by earlier layers)", "futures closes (res.va_obs)", "YES: thresholds"],
     ["ex_post_subsequent_rv_tercile", "ex_post", "terciles of the SUBSEQUENTLY realised variance within ticker and maturity; outcome decomposition only", "RV output", "YES: by construction"],
     ["historical_period", "ex_post", "pre_covid < covid start; covid_disruption inclusive of both boundaries; post_covid > covid end", "config/variance_spread_final.yaml", "n/a (fixed dates)"],
@@ -315,7 +315,7 @@ def publication_tables(sample, chains, folder, sel, sensitivity_rows, long, cfg)
         t4 += [[tk, role, "newey_west_hac", f"{r['lag_rule']} lag={r['lag']}", "observation_weighted_mean", r["mean_spread"], r["lower_95"], r["upper_95"], "", r["status"]]
                for r in hac if (r["ticker"], r["maturity_role"]) == (tk, role)]
         t4.append([tk, role, "point_estimate", "equal_expiry", "equal_expiry_weighted_mean (different estimand)", weighted.get((tk, role), {}).get("equal_expiry_mean"), "", "", "", "no_interval"])
-    t5 = [r for r in sensitivity_rows if r[2] in ("fixed_dte", "position")]
+    t5 = [r + ["descriptive_only_no_interval"] for r in sensitivity_rows if r[2] in ("fixed_dte", "position")]
     t6 = []
     for name in ORDER:
         tk, role = name.split("/")
@@ -338,7 +338,7 @@ def publication_tables(sample, chains, folder, sel, sensitivity_rows, long, cfg)
                                           "effective_blocks", "status"], t3),
         "table4_robustness_inference": (K + ["method", "specification", "estimand", "estimate", "ci_lower", "ci_upper", "effective_blocks", "status"], t4),
         "table5_nonoverlap": (K + ["selection_policy", "target_dte", "observations", "unique_expiries", "mean_spread", "median_spread", "std_spread", "positive_pct", "minimum",
-                                   "maximum", "lag1_autocorrelation"], t5),
+                                   "maximum", "lag1_autocorrelation", "inference_status"], t5),
         "table6_selection_sensitivity": (K + ["sensitivity", "specification", "n", "mean_spread", "median_spread", "positive_pct"], t6),
         "table7_annual_regime_appendix": (K + ["regime", "classification_type", "start_date", "end_date", "observations", "unique_expiries", "mean_spread", "median_spread",
                                                "positive_pct", "mean_implied_variance", "mean_realised_variance"], t7),
@@ -364,14 +364,20 @@ def markdown(tables: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def source_md5(root) -> str:
+    h = hashlib.md5()
+    for p in sorted([*(root / "src").rglob("*.py"), *(root / "sql").rglob("*.sql"), *(root / "scripts").rglob("*.py")]):
+        h.update(p.relative_to(root).as_posix().encode() + p.read_bytes())
+    return h.hexdigest()
+
+
 def code_version(root) -> str:
+    """Commit if this is a git checkout, marked -dirty when the tree has uncommitted changes."""
+    git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
     try:
-        return "git:" + subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        return "git:" + git("rev-parse", "HEAD") + ("-dirty" if git("status", "--porcelain") else "")
     except (OSError, subprocess.CalledProcessError):
-        h = hashlib.md5()
-        for p in sorted([*(root / "src").rglob("*.py"), *(root / "sql").rglob("*.sql")]):
-            h.update(p.relative_to(root).as_posix().encode() + p.read_bytes())
-        return "source-md5:" + h.hexdigest()
+        return "source-md5:" + source_md5(root)
 
 
 def finalise(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, figures: bool = True) -> dict:
@@ -431,7 +437,13 @@ def finalise(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, fi
         from .variance_spread_figures import draw_all
         names += draw_all(out, sample, tables, _csv(folder / "VSR18_rolling_summary.csv"), chains)
     _write(out / "publication_fingerprint.csv", ["file", "md5"], [[n, md5(out / n)] for n in sorted(names)])
+    bad = [c for c in checks if c[2] != c[3]]
+    if bad:
+        (out / "manifest.json").unlink(missing_ok=True)          # a failed run must not look finalised
+        raise PilotReviewError(f"final reconciliation failed: {bad[:3]}")
     manifest = dict(
+        source_md5=source_md5(settings.root), sample_counts=dict(Counter(f"{r['ticker']}/{r['maturity_role']}" for r in ok)),
+        commands=[f"python scripts/{c}.py {run_id}" for c in ("build_variance_spread_review", "review_variance_spread", "run_variance_spread_sql", "finalise_variance_spread")],
         research_run_id=f"{cfg['methodology_version']}:{run_id}", source_run_id=run_id, source_fingerprint=md5(folder / "VSR_fingerprint.csv"),
         methodology_version=cfg["methodology_version"],
         configuration_hash={p.name: md5(p) for p in sorted((settings.root / "config").glob("*.yaml"))}, code_version_or_commit=code_version(settings.root),
@@ -439,7 +451,4 @@ def finalise(con: duckdb.DuckDBPyConnection, settings: Settings, run_id: str, fi
         primary_estimand=cfg["primary"]["estimand"], primary_inference_method=cfg["primary"]["method"], primary_block_length=cfg["primary"]["block_length"],
         sql_reconciliation=_csv(folder / "VSR_sql_checks.csv"), output_fingerprint=md5(out / "publication_fingerprint.csv"), generated_at=datetime.now(timezone.utc).isoformat())
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    bad = [c for c in checks if c[2] != c[3]]
-    if bad:
-        raise PilotReviewError(f"final reconciliation failed: {bad[:3]}")
     return {"out_dir": str(out), "tables_and_files": len(names) + 2, "figures": sum(n.endswith((".png", ".pdf")) for n in names)}

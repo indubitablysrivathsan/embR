@@ -1,6 +1,7 @@
 """Dependence-aware inference for overlapping observations. Pure numpy.
 
-Moving block bootstrap: units are CONSECUTIVE calendar months (or expiry cycles), empty units included so blocks keep calendar adjacency.
+Moving block bootstrap (not circular): units are CONSECUTIVE calendar months (or expiry cycles); the caller includes empty units so blocks keep adjacency.
+The mean is pooled over drawn observations (observation-weighted). Percentile intervals.
 A drawn block brings every observation inside it. Each observation carries an equal-expiry weight 1 / (observations of its expiry),
 so the equal-expiry mean at the point estimate is the mean of expiry means, and repeated draws accumulate.
 """
@@ -119,14 +120,14 @@ def expiry_position(trade_dates, position: str) -> int:
 
 
 def expanding_regimes(series, elevated: float, stress: float, min_history: int) -> dict:
-    """series: (time index, value). Label at t ranks value_t against values up to and including t ONLY; 'unknown' until min_history values exist."""
+    """series: (time index, value). Cut-offs at t use values strictly BEFORE t; 'unknown' until min_history earlier values exist."""
     seen: list[float] = []
     out = {}
     for t, v in sorted(series):
-        seen.append(v)
         if len(seen) < min_history:
             out[t] = "unknown"
-            continue
-        lo, hi = np.quantile(seen, [elevated, stress])
-        out[t] = "stress" if v > hi else "elevated" if v > lo else "normal"
+        else:
+            lo, hi = np.quantile(seen, [elevated, stress])
+            out[t] = "stress" if v > hi else "elevated" if v > lo else "normal"
+        seen.append(v)
     return out

@@ -73,17 +73,20 @@ def calendar_units(rows):
     return [pos[r["trade_date"][:7]] for r in rows], len(months)
 
 
-def expiry_units(rows):
-    exp = sorted({r["normalised_expiry"] for r in rows})
+def expiry_units(rows, calendar=None):
+    """Consecutive expiry cycles from the first to the last expiry in rows. calendar: every expiry of the series, so that a cycle
+    with no usable row stays an EMPTY unit and blocks do not bridge it. Without it, only the rows' own expiries are units."""
+    own = {r["normalised_expiry"] for r in rows}
+    exp = sorted(own | {e for e in calendar or () if min(own) <= e <= max(own)})
     pos = {e: i for i, e in enumerate(exp)}
     return [pos[r["normalised_expiry"]] for r in rows], len(exp)
 
 
-def boot_rows(cfg, series, scope, rows, lengths, units=calendar_units, value="variance_spread"):
+def boot_rows(cfg, series, scope, rows, lengths, units=calendar_units, value="variance_spread", calendar=None):
     b = cfg["bootstrap"]
     out = []
     values = [r[value] for r in rows]
-    idx, n_units = units(rows) if rows else ([], 0)
+    idx, n_units = (units(rows, calendar) if calendar else units(rows)) if rows else ([], 0)
     weights = dep.expiry_weights([r["normalised_expiry"] for r in rows]) if rows else []
     for length in lengths:
         res = dep.block_bootstrap(values, idx, n_units, weights, length=int(length), replications=int(b["replications"]), confidence=float(b["confidence_level"]),
@@ -151,7 +154,8 @@ def tables_from(rows: list[dict], cfg: dict) -> dict:
     for k, g in group(ok, *K):
         name = "/".join(k)
         cal += boot_rows(cfg, name, "ALL", g, b["calendar_block_lengths"])
-        exp += boot_rows(cfg, name, "ALL", g, b["expiry_block_lengths"], expiry_units)
+        exp += boot_rows(cfg, name, "ALL", g, b["expiry_block_lengths"], expiry_units,
+                         calendar={r["normalised_expiry"] for r in rows if (r["ticker"], r["maturity_role"]) == k})
     for dim in ("year", "expiry_year", "regime", "period"):
         for k, g in group(ok, *K, dim):
             cal += boot_rows(cfg, "/".join(k[:2]), f"{dim}={k[2]}", g, b["calendar_block_lengths"][:2])
@@ -251,7 +255,8 @@ def warnings_table(tables: dict) -> list[list]:
     out = [["all", "overlap", "Daily observations share expiries and return windows; n is not a count of independent observations."],
            ["all", "expiry_aggregation", "Neighbouring expiry horizons can still overlap; one row per expiry is not independence."],
            ["next", "population", "NIFTY next is conditional and BANKNIFTY next is experimental."],
-           ["all", "multiple_comparisons", "Many intervals are reported and none are adjusted for multiplicity."]]
+           ["all", "multiple_comparisons", "Many intervals are reported and none are adjusted for multiplicity."],
+           ["VSR12_nonoverlapping_sensitivity", "diagnostic_only", "Greedy offsets select largely the same rows; their intervals are not independent evidence."]]
     for name in ("VSR09_calendar_block_bootstrap", "VSR10_expiry_block_bootstrap", "VSR12_nonoverlapping_sensitivity", "VSR13_paired_maturity_comparison",
                  "VSR14_paired_index_comparison"):
         head, data = tables[name]
