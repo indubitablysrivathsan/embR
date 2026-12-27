@@ -2,7 +2,7 @@
 methodology_version: synthetic_variance_v1
 source_run_id: "20261226T111249Z-9518"
 # Set to output_fingerprint from the variance-spread publication/manifest.json only after the real-data freeze review.
-accepted_freeze_fingerprint: null
+accepted_freeze_fingerprint: "8803d54136ae45bce4c41c7aa80a7787"
 dte_targets:                  # calendar days; separate series, never pooled. Next maturity is never observed near 21 days.
   current: [21, 14, 7]
   next: [49, 42, 35]

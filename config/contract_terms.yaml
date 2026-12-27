@@ -1,0 +1,11 @@
+# Historical contract specifications from candL (SOURCE_DB_PATH, opened read-only).
+tickers: [NIFTY, BANKNIFTY]
+instrument_types: [IDO, IDF]
+source_start: "2024-02-06"      # first date with verified coverage; nothing earlier is filled in
+timeline_end: "2026-12-18"
+# First-observed lot-size sets seen in candL (IDO and IDF together). NOT verified NSE effective dates.
+expected_timeline:
+  BANKNIFTY: [["2024-02-06", [15]], ["2024-11-28", [15, 30]], ["2025-01-31", [30]], ["2025-04-25", [30, 35]],
+              ["2025-06-27", [35]], ["2025-10-29", [30, 35]], ["2025-12-31", [30]]]
+  NIFTY: [["2024-02-06", [50]], ["2024-04-26", [25]], ["2024-11-22", [25, 75]], ["2025-01-31", [75]],
+          ["2025-10-29", [65, 75]], ["2025-12-31", [65]]]
