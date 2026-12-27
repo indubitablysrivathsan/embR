@@ -98,3 +98,35 @@ def non_overlapping(starts, ends, offset: int = 0) -> list[int]:
             chosen.append(i)
             last = ends[i]
     return chosen
+
+
+def horizons_overlap(intervals) -> bool:
+    """True if any two (start, end] return intervals share a date. end == next start is allowed."""
+    ordered = sorted(intervals)
+    return any(b[0] < a[1] for a, b in zip(ordered, ordered[1:]))
+
+
+def closest_to_target(candidates, target: int, tolerance: int):
+    """candidates: (trade_date, dte). Nearest DTE within tolerance; ties -> the LARGER DTE (earlier date), then the earlier date. None if none."""
+    near = [(abs(d - target), -d, t, i) for i, (t, d) in enumerate(candidates) if abs(d - target) <= tolerance]
+    return min(near)[3] if near else None
+
+
+def expiry_position(trade_dates, position: str) -> int:
+    """Index of the earliest / middle / latest observation by trade date (middle = lower median for an even count)."""
+    order = sorted(range(len(trade_dates)), key=lambda i: trade_dates[i])
+    return order[{"earliest": 0, "mid": (len(order) - 1) // 2, "latest": len(order) - 1}[position]]
+
+
+def expanding_regimes(series, elevated: float, stress: float, min_history: int) -> dict:
+    """series: (time index, value). Label at t ranks value_t against values up to and including t ONLY; 'unknown' until min_history values exist."""
+    seen: list[float] = []
+    out = {}
+    for t, v in sorted(series):
+        seen.append(v)
+        if len(seen) < min_history:
+            out[t] = "unknown"
+            continue
+        lo, hi = np.quantile(seen, [elevated, stress])
+        out[t] = "stress" if v > hi else "elevated" if v > lo else "normal"
+    return out

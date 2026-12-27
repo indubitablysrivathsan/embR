@@ -34,3 +34,34 @@ Intervals are not adjusted for multiplicity. Block bootstrap assumes roughly sta
     python scripts/run_variance_spread_sql.py <run_id>
 
 Outputs: research/audit/variance_spread_<run_id>/ (VSR01-VSR20, VSR_fingerprint, VSR_sql_checks).
+
+## Finalisation (v1)
+
+    python scripts/finalise_variance_spread.py <run_id>     # after build, review and run_variance_spread_sql
+
+Settings: `config/variance_spread_final.yaml`. Output: `variance_spread_<run_id>/publication/`.
+
+### Frozen inference
+- Estimand: observation-weighted mean of IV - RV (annualised variance, ACT/365).
+- Primary interval: 3-calendar-month moving block bootstrap, percentile 95%. A design choice, not statistically optimal. Months run from first to last trade month, empty months included;
+  no rows are created. The bootstrap is not circular, so months at the two ends are drawn less often.
+- Order of reading: NIFTY current, BANKNIFTY current, NIFTY next, BANKNIFTY next; never pooled. Regimes and subgroups are exploratory.
+- No p-values are implemented, so none are reported and no Holm adjustment is made. Intervals are unadjusted.
+- HAC: rows ordered by trade date; lag counted in ROWS (the longest horizon in trading-session returns, not calendar days); Bartlett weights; no small-sample correction; normal 1.96.
+  Indexing by row compresses gaps, so calendar-time dependence is not fully captured.
+
+### Non-overlap
+The greedy rule takes the next row whose trade date is at or after the previous expiry. It never overlaps, but after the first pick different start offsets select the same rows,
+so offsets are diagnostics, not separate robustness samples. Fixed-DTE (tolerance 3 days, tie: larger DTE) and earliest/mid/latest selections take one row per expiry, then drop
+any that overlap an earlier one. No interval is attached; lag-1 autocorrelation is reported.
+
+### Regimes
+`full_sample_threshold_trailing_vol` (earlier "stress/elevated/normal") uses backward-looking volatility but whole-sample cut-offs, so it is NOT ex-ante. The ex-ante label
+ranks volatility only against its own past (at least 252 values). RV terciles are ex-post outcomes. COVID disruption is 2020-02-15 to 2020-06-30 inclusive.
+
+### Missing sessions
+The calendar is inferred from index and futures data; a session missing from both cannot be detected, and no authoritative historical exchange calendar is stored in the
+repository. Complete coverage is therefore not claimed. See `missing_session_audit.csv`.
+
+### Selection
+The waterfall assigns each positive-maturity chain to the first stage it fails. Excluded chains are not missing at random, above all BANKNIFTY next.

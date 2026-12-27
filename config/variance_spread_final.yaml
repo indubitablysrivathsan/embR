@@ -1,0 +1,22 @@
+# Finalisation choices, fixed before reading the finalisation outputs. Kept apart from variance_spread_review.yaml so earlier fingerprints keep their meaning.
+methodology_version: variance_spread_final_v1
+primary:
+  estimand: observation_weighted_mean_annualised_variance_spread
+  method: calendar_month_moving_block_bootstrap
+  block_length: 3                    # documented design choice, not claimed optimal
+  primary_sample: NIFTY/current
+hierarchy:                           # never pooled
+  NIFTY/current: primary empirical sample
+  BANKNIFTY/current: primary comparison
+  NIFTY/next: conditional secondary
+  BANKNIFTY/next: experimental
+nonoverlap:
+  dte_targets: {current: [7, 14, 21], next: [35, 42, 49]}
+  dte_tolerance_days: 3              # bands of neighbouring targets do not overlap
+  positions: [earliest, mid, latest]
+regimes:
+  ex_ante_min_history: 252           # trailing-vol values needed before a label is given
+  elevated_quantile: 0.70
+  stress_quantile: 0.90
+  covid_period: ["2020-02-15", "2020-06-30"]   # both ends inclusive; same as earlier layers
+  large_calendar_gap_days: 4

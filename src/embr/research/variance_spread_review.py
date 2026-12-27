@@ -211,7 +211,7 @@ def tables_from(rows: list[dict], cfg: dict) -> dict:
                 select.append([*k, scope, "volume_scenario", f"volume>={thr}", len(part), len({r["normalised_expiry"] for r in part}), None, None, None, None, None, None, None, None,
                                float(np.mean(v)) if v else None, float(np.median(v)) if v else None, len(common),
                                float(np.mean([r[f"spread_vol{thr}"] - r["spread_vol10"] for r in common])) if common else None])
-    t["VSR15_eligibility_selection"] = (K + ["scope", "kind", "label", "n", "n_expiries", "eligibility_rate", "n_estimator_failed", "n_rv_incomplete", "n_nonpositive_maturity",
+    t["VSR15_eligibility_selection"] = (K + ["scope", "kind", "label", "n", "n_expiries", "final_sample_rate", "n_estimator_failed", "n_rv_incomplete", "n_nonpositive_maturity",
                                              "mean_rv", "median_rv", "mean_iv", "median_iv", "mean_spread", "median_spread", "n_matched_to_volume10",
                                              "mean_difference_from_volume10"], select)
     rate = []
@@ -236,7 +236,10 @@ def tables_from(rows: list[dict], cfg: dict) -> dict:
     rolling = []
     for k, g in group(ok, *K):
         months = months_between(min(r["trade_date"] for r in g), max(r["trade_date"] for r in g))
-        for end in range(w - 1, len(months), step):
+        ends = list(range(w - 1, len(months), step))
+        if ends and ends[-1] != len(months) - 1:          # the latest months must appear: add a final window ending at the last month
+            ends.append(len(months) - 1)
+        for end in ends:
             for kind, first in (("rolling", months[end - w + 1]), ("expanding", months[0])):
                 part = [r for r in g if first <= r["trade_date"][:7] <= months[end]]
                 rolling.append([*k, kind, first, months[end], *describe(part, mg)])

@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "matplotlib>=3.8"]
+publication = ["matplotlib>=3.8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
